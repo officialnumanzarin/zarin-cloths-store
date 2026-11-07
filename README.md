@@ -15,6 +15,10 @@ The four product categories are Men's Unstitched, Women's Clothing, Shawls, and 
 
 Cash on delivery throughout Pakistan. Shipping is Rs 250 for the first item plus Rs 50 for each additional item. The database calculates order prices and delivery charges; browser totals are estimates until submission.
 
+## Daily order handling
+
+Open **Store management → Orders** each day. New requests stay **Pending stock confirmation**. Check the current Shopify stock, call the customer to confirm any colour or size, then mark the request Confirmed, Packed, Dispatched, Delivered, or Cancelled. Zarin Cloths does not automatically reserve Shopify stock. The database accepts at most three order requests per customer phone number per hour.
+
 ## Deployment checklist
 
 1. Accept the Supabase owner invitation sent to `officialnumanzarin@gmail.com` and set a password there.
