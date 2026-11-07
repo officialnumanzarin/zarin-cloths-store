@@ -102,6 +102,13 @@ begin
     v_price := coalesce(v_product.sale_price_pkr, v_product.price_pkr);
     v_subtotal := v_subtotal + v_price * v_qty;
   end loop;
+  -- Allow a customer phone at most three pending requests per hour. The lock
+  -- keeps simultaneous submissions from passing the same count check.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_phone, 0));
+  if (select count(*) from public.orders
+      where phone = p_phone and created_at > now() - interval '1 hour') >= 3 then
+    raise exception 'Too many order requests. Please try again later';
+  end if;
   v_delivery := 250 + 50 * (v_count - 1);
   insert into public.orders (customer_name,phone,address,city,region,note,subtotal_pkr,delivery_pkr,total_pkr)
     values (btrim(p_name),btrim(p_phone),btrim(p_address),btrim(p_city),p_region,coalesce(p_note,''),v_subtotal,v_delivery,v_subtotal+v_delivery)
