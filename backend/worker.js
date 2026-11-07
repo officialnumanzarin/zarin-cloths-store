@@ -87,6 +87,21 @@ export default {
         const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,product_variants(id,color_name,stock,image_url,active)&published=eq.true&order=created_at.desc', { headers: noStore });
         return json(data);
       }
+      if (url.pathname === '/api/newsletter' && request.method === 'POST') {
+        if (request.headers.get('origin') !== url.origin) return json({ error: 'Invalid signup request.' }, 403);
+        const body = await request.text();
+        if (body.length > 1000) return json({ error: 'Invalid signup request.' }, 413);
+        let input;
+        try { input = JSON.parse(body); } catch { return json({ error: 'Invalid signup request.' }, 400); }
+        if (input?.website) return json({ joined: true });
+        const email = String(input?.email || '').trim().toLowerCase();
+        if (input?.consent !== true || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: 'Enter a valid email and agree to receive updates.' }, 400);
+        await supabase(env, '/rest/v1/newsletter_subscribers?on_conflict=email', {
+          method: 'POST', headers: { 'content-type': 'application/json', prefer: 'resolution=ignore-duplicates,return=minimal' },
+          body: JSON.stringify({ email })
+        });
+        return json({ joined: true }, 201);
+      }
       const publicOrderMatch = url.pathname.match(/^\/api\/order\/([0-9a-f-]{36})$/i);
       if (publicOrderMatch && request.method === 'GET') {
         const rows = await supabase(env, `/rest/v1/orders?public_token=eq.${publicOrderMatch[1]}&select=order_number,status,payment_method,payment_status,total_pkr,tracking_url,courier_name,order_items(product_name,variant_name,quantity,unit_price_pkr)&limit=1`, { headers: noStore });
@@ -105,6 +120,7 @@ export default {
         if (!await requireAdmin(request, env)) return json({ error: 'Admin sign-in required.' }, 401);
         if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*,product_variants(*)&order=created_at.desc'));
         if (url.pathname === '/api/admin/orders' && request.method === 'GET') return json(await supabase(env, '/rest/v1/orders?select=*,order_items(*)&order=created_at.desc'));
+        if (url.pathname === '/api/admin/subscribers' && request.method === 'GET') return json(await supabase(env, '/rest/v1/newsletter_subscribers?select=email,consented_at&order=consented_at.desc&limit=1000'));
         if (url.pathname === '/api/admin/images' && request.method === 'POST') {
           const file = (await request.formData()).get('image');
           if (!(file instanceof File) || file.size < 1 || file.size > 5_000_000 || !['image/jpeg','image/png','image/webp'].includes(file.type)) return json({ error: 'Choose a JPG, PNG, or WebP image under 5 MB.' }, 400);
