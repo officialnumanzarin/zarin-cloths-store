@@ -19,15 +19,12 @@ Cash on delivery throughout Pakistan. Shipping is Rs 250 for the first item plus
 
 Open **Store management → Orders** each day. New requests stay **Pending stock confirmation**. Check the current Shopify stock, call the customer to confirm any colour or size, then mark the request Confirmed, Packed, Dispatched, Delivered, or Cancelled. Zarin Cloths does not automatically reserve Shopify stock. The database accepts at most three order requests per customer phone number per hour.
 
-## Deployment checklist
+## Live setup
 
-1. Accept the Supabase owner invitation sent to `officialnumanzarin@gmail.com` and set a password there.
-2. Keep the storefront files and `backend/worker.js` in the private GitHub repository.
-3. Deploy a Cloudflare Worker from the repository using `backend/worker.js` as its entry point and the repository root as the static asset directory. `.assetsignore` excludes server-only files.
-4. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ADMIN_USER_ID`, and `SUPABASE_SECRET_KEY` as Cloudflare Worker settings. The Supabase secret key must be a **Cloudflare secret**, never committed or sent to the browser.
-5. Set the Supabase Auth site URL and redirect allowlist to the Worker URL.
-6. Test owner sign-in, catalogue loading, image upload, product editing, and order workflow on the Worker URL.
-7. Add order abuse protection and a reliable owner notification path before enabling checkout. Set `CHECKOUT_ENABLED=true` only after verification.
-8. Publish the imported Shopify products only after the store is ready. They were imported unpublished; Shopify stock is not automatically synchronized.
+- The private GitHub repository deploys `backend/worker.js` and the storefront assets to Cloudflare. `.assetsignore` excludes server-only files.
+- Cloudflare holds `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ADMIN_USER_ID`, and the encrypted `SUPABASE_SECRET_KEY`. Never commit the secret key or send it to the browser.
+- The Supabase Auth site URL and redirect allowlist include the Worker URL. The owner signs in with `officialnumanzarin@gmail.com`.
+- Checkout is enabled with `CHECKOUT_ENABLED=true`. The six imported Shopify products are published. Shopify stock is checked manually before confirming each request.
+- Check **Store management → Orders** regularly for new requests. Automatic owner email alerts are not configured yet.
 
 Do not point an existing Shopify domain at this Worker unless the owner explicitly chooses to migrate it.
