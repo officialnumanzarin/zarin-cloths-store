@@ -49,10 +49,7 @@ function validateProduct(input, env) {
     updated_at: new Date().toISOString()
   };
   if (p.name.length < 2 || p.name.length > 160 || p.brand.length > 80 || !allowedCategories.has(p.category) || p.description.length > 3000 || !Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0 || !Number.isSafeInteger(p.stock) || p.stock < 0 || (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr))) throw new Error('Invalid product details');
-  if (p.image_url && (!(
-    p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) ||
-    p.image_url.startsWith('https://cdn.shopify.com/')
-  ) || p.image_url.length > 1000)) throw new Error('Invalid product image');
+  if (p.image_url && (!p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || p.image_url.length > 1000)) throw new Error('Invalid product image');
   return p;
 }
 function validateVariant(input, env) {
@@ -62,7 +59,7 @@ function validateVariant(input, env) {
     active: input.active === true
   };
   if (!/^[0-9a-f-]{36}$/i.test(variant.product_id) || !variant.color_name || variant.color_name.length > 80 || !Number.isSafeInteger(variant.stock) || variant.stock < 0) throw new Error('Invalid colour details');
-  if (variant.image_url && (!(variant.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || variant.image_url.startsWith('https://cdn.shopify.com/')) || variant.image_url.length > 1000)) throw new Error('Invalid colour image');
+  if (variant.image_url && (!variant.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || variant.image_url.length > 1000)) throw new Error('Invalid colour image');
   return variant;
 }
 
