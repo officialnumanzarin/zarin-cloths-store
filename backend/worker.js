@@ -15,7 +15,11 @@ async function supabase(env, path, options = {}) {
     }
   });
   const body = await response.text();
-  if (!response.ok) throw new Error(`Database request failed (${response.status}): ${body.slice(0, 250)}`);
+  if (!response.ok) {
+    let message;
+    try { message = JSON.parse(body)?.message; } catch { /* The database did not return JSON. */ }
+    throw new Error(message || `Database request failed (${response.status})`);
+  }
   return body ? JSON.parse(body) : null;
 }
 
