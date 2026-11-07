@@ -77,11 +77,11 @@ function renderProducts() {
   const list = filteredProducts();
   $('#productGrid').innerHTML = list.map(product => `
     <article class="product-card">
-      <div class="product-image"><img src="${escapeHtml(imageFor(product))}" alt="${escapeHtml(product.name)}" loading="lazy">
+      <div class="product-image"><button type="button" class="product-image-link" data-view="${product.id}" aria-label="View ${escapeHtml(product.name)} details"><img src="${escapeHtml(imageFor(product))}" alt="${escapeHtml(product.name)}" loading="lazy"></button>
       ${product.sale_price_pkr !== null ? '<span class="product-badge">Special price</span>' : ''}
       <button class="quick-add" data-add="${product.id}" ${stockFor(product) < 1 ? 'disabled' : ''}>${stockFor(product) < 1 ? 'Sold out' : variantsFor(product).length ? 'Choose colour +' : 'Add to bag +'}</button></div>
-      <div class="product-details"><span class="product-category">${escapeHtml(product.category === "Men's Unstitched" ? "Men's Clothing" : product.category)}</span>
-      <h3 class="product-title">${escapeHtml(product.name)}</h3>
+      <div class="product-details" data-view="${product.id}"><span class="product-category">${escapeHtml(product.category === "Men's Unstitched" ? "Men's Clothing" : product.category)}</span>
+      <h3 class="product-title"><button type="button" class="product-title-button" data-view="${product.id}">${escapeHtml(product.name)}</button></h3>
       <div class="product-price">${money(priceFor(product))}${product.sale_price_pkr !== null ? `<span class="old-price">${money(product.price_pkr)}</span>` : ''}</div>
       <p class="muted">${stockFor(product) > 0 ? 'Available for delivery' : 'Currently sold out'}</p><button class="product-details-link" data-view="${product.id}">View details</button></div>
     </article>`).join('');
@@ -114,6 +114,7 @@ function showProduct(id) {
   const product = products.find(item => item.id === id);
   if (!product) return;
   selectedVariant = null;
+  $('#detailMedia').dataset.product = product.id;
   $('#detailImage').src = imageFor(product);
   $('#detailImage').alt = product.name;
   $('#detailCategory').textContent = product.category === "Men's Unstitched" ? "Men's Clothing" : product.category;
@@ -127,11 +128,38 @@ function showProduct(id) {
   delete $('#detailBuy').dataset.variant;
   const variants = variantsFor(product);
   $('#detailColors').hidden = !variants.length;
-  $('#detailColors').innerHTML = variants.length ? `<strong>Choose a colour</strong><div>${variants.map(variant => `<button data-select-color="${variant.id}" data-product="${product.id}" ${variant.stock < 1 ? 'disabled' : ''}>${variant.image_url ? `<img src="${escapeHtml(variant.image_url)}" alt="">` : ''}<span>${escapeHtml(variant.color_name)}${variant.stock < 1 ? ' · Sold out' : ''}</span></button>`).join('')}</div>` : '';
+  $('#detailColors').innerHTML = variants.length ? `<strong>Choose a colour</strong><div>${variants.map(variant => `<button type="button" data-select-color="${variant.id}" data-product="${product.id}">${variant.image_url ? `<img src="${escapeHtml(variant.image_url)}" alt="">` : ''}<span>${escapeHtml(variant.color_name)}${variant.stock < 1 ? ' · Sold out' : ''}</span></button>`).join('')}</div>` : '';
+  $('#detailPrevColor').hidden = variants.length < 2;
+  $('#detailNextColor').hidden = variants.length < 2;
+  $('#detailColorPosition').hidden = variants.length < 2;
+  $('#detailColorPosition').textContent = variants.length > 1 ? `Swipe to view ${variants.length} colours` : '';
   $('#detailAvailability').textContent = stockFor(product) > 0 ? (variants.length ? 'Select an available colour to order.' : 'Available for delivery.') : 'Currently sold out.';
   $('#detailAdd').disabled = stockFor(product) < 1;
   $('#detailBuy').disabled = stockFor(product) < 1;
   openOverlay('productOverlay');
+}
+function selectColor(product, variant) {
+  if (!product || !variant) return;
+  selectedVariant = variant;
+  $('#detailImage').src = variant.image_url || imageFor(product);
+  $('#detailImage').alt = `${product.name} in ${variant.color_name}`;
+  $('#detailAdd').dataset.variant = variant.id;
+  $('#detailBuy').dataset.variant = variant.id;
+  $('#detailAdd').disabled = variant.stock < 1;
+  $('#detailBuy').disabled = variant.stock < 1;
+  $('#detailAvailability').textContent = variant.stock > 0 ? `${variant.color_name} · ${variant.stock} available for delivery` : `${variant.color_name} · Sold out`;
+  const variants = variantsFor(product);
+  const index = variants.findIndex(item => item.id === variant.id);
+  $('#detailColorPosition').textContent = `${index + 1} of ${variants.length} · ${variant.color_name}`;
+  document.querySelectorAll('[data-select-color]').forEach(button => button.classList.toggle('active', button.dataset.selectColor === variant.id));
+}
+function cycleColor(direction) {
+  const product = products.find(item => item.id === $('#detailMedia').dataset.product);
+  const variants = product ? variantsFor(product) : [];
+  if (variants.length < 2) return;
+  const current = variants.findIndex(item => item.id === selectedVariant?.id);
+  const next = current < 0 ? (direction > 0 ? 0 : variants.length - 1) : (current + direction + variants.length) % variants.length;
+  selectColor(product, variants[next]);
 }
 function renderCart() {
   $('#cartCount').textContent = count();
@@ -310,22 +338,18 @@ async function loadProducts() {
 }
 document.addEventListener('click', async event => {
   const target = event.target.closest('button, a');
-  if (!target) return;
+  if (!target) {
+    const details = event.target.closest('.product-details[data-view]');
+    if (details) showProduct(details.dataset.view);
+    return;
+  }
   if (target.dataset.category) setCategory(target.dataset.category);
   if (target.dataset.view) showProduct(target.dataset.view);
   if (target.dataset.add) addToCart(target.dataset.add, target.dataset.variant || null);
   if (target.dataset.buy && addToCart(target.dataset.buy, target.dataset.variant || null)) { closeOverlay('productOverlay'); startCheckout(); }
   if (target.dataset.selectColor) {
     const product = products.find(item => item.id === target.dataset.product);
-    selectedVariant = variantsFor(product).find(item => item.id === target.dataset.selectColor);
-    if (selectedVariant) {
-      $('#detailImage').src = selectedVariant.image_url || imageFor(product);
-      $('#detailImage').alt = `${product.name} in ${selectedVariant.color_name}`;
-      $('#detailAdd').dataset.variant = selectedVariant.id;
-      $('#detailBuy').dataset.variant = selectedVariant.id;
-      $('#detailAvailability').textContent = `${selectedVariant.color_name} · ${selectedVariant.stock} available`;
-      document.querySelectorAll('[data-select-color]').forEach(button => button.classList.toggle('active', button.dataset.selectColor === selectedVariant.id));
-    }
+    selectColor(product, variantsFor(product).find(item => item.id === target.dataset.selectColor));
   }
   if (target.dataset.brand !== undefined) { brand = target.dataset.brand; renderProducts(); }
   if (target.dataset.close) closeOverlay(target.dataset.close);
@@ -393,6 +417,20 @@ document.addEventListener('change', async event => {
 });
 document.querySelectorAll('.overlay').forEach(overlay =>
   overlay.addEventListener('click', event => { if (event.target === overlay) closeOverlay(overlay.id); }));
+$('#detailPrevColor').addEventListener('click', () => cycleColor(-1));
+$('#detailNextColor').addEventListener('click', () => cycleColor(1));
+let colorTouchStart = null;
+$('#detailMedia').addEventListener('touchstart', event => {
+  if (event.touches.length === 1) colorTouchStart = { x:event.touches[0].clientX, y:event.touches[0].clientY };
+}, { passive:true });
+$('#detailMedia').addEventListener('touchend', event => {
+  if (!colorTouchStart || !event.changedTouches.length) return;
+  const dx = event.changedTouches[0].clientX - colorTouchStart.x;
+  const dy = event.changedTouches[0].clientY - colorTouchStart.y;
+  colorTouchStart = null;
+  if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.25) cycleColor(dx < 0 ? 1 : -1);
+}, { passive:true });
+$('#detailMedia').addEventListener('touchcancel', () => { colorTouchStart = null; });
 $('#cartButton').addEventListener('click', () => { renderCart(); openOverlay('cartOverlay'); });
 function startCheckout() {
   if (!cart.length) return notify('Add an item first.');
