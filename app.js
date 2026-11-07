@@ -13,6 +13,7 @@ const priceFor = product => product.sale_price_pkr ?? product.price_pkr;
 let products = [];
 let adminProducts = [];
 let orders = [];
+let subscribers = [];
 let cart = [];
 let category = '';
 let brand = '';
@@ -209,7 +210,7 @@ async function finishInvitation(event) {
   } catch (error) { form.reset(); notify(error.message); }
 }
 async function loadAdmin() {
-  [adminProducts, orders] = await Promise.all([api('/api/admin/products'), api('/api/admin/orders')]);
+  [adminProducts, orders, subscribers] = await Promise.all([api('/api/admin/products'), api('/api/admin/orders'), api('/api/admin/subscribers')]);
   showAdminSignedIn(true);
   renderAdmin();
 }
@@ -217,6 +218,8 @@ function renderAdmin() {
   $('#adminProductCount').textContent = adminProducts.length;
   $('#adminLowStock').textContent = adminProducts.filter(p => stockFor(p) <= 5).length;
   $('#orderBadge').textContent = orders.filter(o => ['Pending stock confirmation','Awaiting payment'].includes(o.status)).length;
+  $('#subscriberBadge').textContent = subscribers.length;
+  $('#adminSubscriberList').innerHTML = subscribers.length ? subscribers.map(person => `<div class="admin-item"><div><h4>${escapeHtml(person.email)}</h4><p>Joined ${new Date(person.consented_at).toLocaleDateString('en-PK')}</p></div></div>`).join('') : '<p class="muted">No one has joined the news list yet.</p>';
   $('#adminProductList').innerHTML = adminProducts.map(product => `
     <div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt="">
     <div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}</p></div>
@@ -473,7 +476,34 @@ $('#adminButton').addEventListener('click', async () => {
 $('#adminLoginForm').addEventListener('submit', login);
 $('#adminSetupForm').addEventListener('submit', finishInvitation);
 $('#adminSignOut').addEventListener('click', () => {
-  adminToken = ''; adminProducts = []; orders = []; showAdminSignedIn(false); notify('Signed out.');
+  adminToken = ''; adminProducts = []; orders = []; subscribers = []; showAdminSignedIn(false); notify('Signed out.');
+});
+$('#newsletterForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  const message = $('#newsletterMessage');
+  if (!form.reportValidity()) return;
+  button.disabled = true;
+  try {
+    await api('/api/newsletter', { method:'POST', body:JSON.stringify({ email:form.elements.email.value, consent:form.elements.consent.checked, website:form.elements.website.value }) });
+    form.reset();
+    message.textContent = 'You’re on the list. Thanks for joining!';
+    message.classList.add('success');
+  } catch (error) {
+    message.textContent = error.message;
+    message.classList.remove('success');
+  } finally { button.disabled = false; }
+});
+$('#exportSubscribers').addEventListener('click', () => {
+  if (!subscribers.length) return notify('No email addresses to download yet.');
+  const csvCell = value => `"${String(value).replace(/"/g, '""')}"`;
+  const csv = 'Email,Joined\r\n' + subscribers.map(person => `${csvCell(/^[=+\-@]/.test(person.email) ? `'${person.email}` : person.email)},${csvCell(person.consented_at)}`).join('\r\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([csv], {type:'text/csv;charset=utf-8'}));
+  link.download = 'zarin-cloths-news-list.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
 $('#productForm').addEventListener('submit', saveProduct);
 $('#variantForm').addEventListener('submit', saveVariant);
@@ -481,6 +511,7 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
   document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('active', tab === button));
   $('#adminProducts').hidden = button.dataset.tab !== 'products';
   $('#adminOrders').hidden = button.dataset.tab !== 'orders';
+  $('#adminSubscribers').hidden = button.dataset.tab !== 'subscribers';
 }));
 document.querySelectorAll('[data-category-link]').forEach(link =>
   link.addEventListener('click', () => setCategory(link.dataset.categoryLink)));
