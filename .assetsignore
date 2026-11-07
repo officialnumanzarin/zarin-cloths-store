@@ -1,5 +1,7 @@
 backend/
+backend/**
 public/
+public/**
 README.md
 .git/
 .assetsignore

@@ -16,6 +16,7 @@ let orders = [];
 let cart = [];
 let category = '';
 let adminToken = '';
+let invitationToken = '';
 let authConfig = null;
 const notify = message => {
   const el = $('#toast');
@@ -107,7 +108,30 @@ function closeOverlay(id) {
 }
 function showAdminSignedIn(signedIn) {
   $('#adminLogin').hidden = signedIn;
+  $('#adminSetup').hidden = true;
   $('#adminContent').hidden = !signedIn;
+}
+async function finishInvitation(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const password = form.elements.password.value;
+  if (password !== form.elements.confirmPassword.value) return notify('Passwords do not match.');
+  if (!invitationToken) return notify('The invitation link is missing or has expired.');
+  try {
+    authConfig ||= await api('/api/config');
+    const response = await fetch(`${authConfig.supabase_url}/auth/v1/user`, {
+      method:'PUT', headers:{
+        'content-type':'application/json', apikey:authConfig.supabase_publishable_key,
+        authorization:`Bearer ${invitationToken}`
+      }, body:JSON.stringify({password})
+    });
+    form.reset();
+    if (!response.ok) throw new Error('Could not set the password. Please request a fresh invitation.');
+    invitationToken = '';
+    history.replaceState(null, '', location.pathname + location.search);
+    showAdminSignedIn(false);
+    notify('Password set. Sign in with your owner email.');
+  } catch (error) { form.reset(); notify(error.message); }
 }
 async function loadAdmin() {
   [adminProducts, orders] = await Promise.all([api('/api/admin/products'), api('/api/admin/orders')]);
@@ -242,7 +266,8 @@ $('#checkoutForm').addEventListener('submit', async event => {
     const fields = Object.fromEntries(new FormData(form));
     const result = await api('/api/orders',{method:'POST',body:JSON.stringify({...fields,items:cart.map(item => ({id:item.id,quantity:item.quantity}))})});
     cart = []; renderCart(); form.reset(); closeOverlay('checkoutOverlay');
-    notify(`Request received: ${result.order_id.slice(0,8)}. We will confirm stock before accepting it.`);
+    $('#confirmationReference').textContent = result.order_id.slice(0,8).toUpperCase();
+    openOverlay('confirmationOverlay');
   } catch (error) { notify(error.message); } finally { button.disabled = false; }
 });
 $('#adminButton').addEventListener('click', async () => {
@@ -250,6 +275,7 @@ $('#adminButton').addEventListener('click', async () => {
   if (adminToken) try { await loadAdmin(); } catch { adminToken = ''; showAdminSignedIn(false); }
 });
 $('#adminLoginForm').addEventListener('submit', login);
+$('#adminSetupForm').addEventListener('submit', finishInvitation);
 $('#adminSignOut').addEventListener('click', () => {
   adminToken = ''; adminProducts = []; orders = []; showAdminSignedIn(false); notify('Signed out.');
 });
@@ -268,6 +294,13 @@ $('#menuToggle').addEventListener('click', () => $('#mainNav').classList.toggle(
 $('#year').textContent = new Date().getFullYear();
 renderCategories();
 renderCart();
+const inviteParams = new URLSearchParams(location.hash.slice(1));
+if (inviteParams.get('type') === 'invite' && inviteParams.get('access_token')) {
+  invitationToken = inviteParams.get('access_token');
+  $('#adminLogin').hidden = true;
+  $('#adminSetup').hidden = false;
+  openOverlay('adminOverlay');
+}
 loadProducts().catch(() => {
   $('#productGrid').innerHTML = '<p class="muted">The collection is temporarily unavailable. Please try again later.</p>';
 });

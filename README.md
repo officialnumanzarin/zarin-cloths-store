@@ -18,9 +18,9 @@ Cash on delivery throughout Pakistan. Shipping is Rs 250 for the first item plus
 ## Deployment checklist
 
 1. Accept the Supabase owner invitation sent to `officialnumanzarin@gmail.com` and set a password there.
-2. Upload `public/` and `backend/worker.js` to the private GitHub repository.
-3. Deploy a Cloudflare Worker from the repository with the Worker script as its entry point and `public/` as its static asset directory.
-4. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ADMIN_USER_ID`, and `SUPABASE_SERVICE_ROLE_KEY` as Cloudflare Worker settings. The service-role key must be a **secret**, never committed or sent to the browser.
+2. Keep the storefront files and `backend/worker.js` in the private GitHub repository.
+3. Deploy a Cloudflare Worker from the repository using `backend/worker.js` as its entry point and the repository root as the static asset directory. `.assetsignore` excludes server-only files.
+4. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ADMIN_USER_ID`, and `SUPABASE_SECRET_KEY` as Cloudflare Worker settings. The Supabase secret key must be a **Cloudflare secret**, never committed or sent to the browser.
 5. Set the Supabase Auth site URL and redirect allowlist to the Worker URL.
 6. Test owner sign-in, catalogue loading, image upload, product editing, and order workflow on the Worker URL.
 7. Add order abuse protection and a reliable owner notification path before enabling checkout. Set `CHECKOUT_ENABLED=true` only after verification.
