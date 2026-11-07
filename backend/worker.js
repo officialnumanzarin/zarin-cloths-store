@@ -42,6 +42,7 @@ function validateProduct(input, env) {
     category: String(input.category || ''),
     description: String(input.description || '').trim(),
     price_pkr: Number(input.price_pkr),
+    cost_pkr: Number(input.cost_pkr),
     sale_price_pkr: input.sale_price_pkr == null || input.sale_price_pkr === '' ? null : Number(input.sale_price_pkr),
     stock: Number(input.stock),
     image_url: input.image_url ? String(input.image_url) : null,
@@ -53,6 +54,7 @@ function validateProduct(input, env) {
   if (!allowedCategories.has(p.category)) throw new Error('Invalid category: choose one of the four product categories.');
   if (p.description.length > 3000) throw new Error('Invalid description: use 3,000 characters or fewer.');
   if (!Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0) throw new Error('Invalid regular price: enter a whole PKR amount above zero.');
+  if (!Number.isSafeInteger(p.cost_pkr) || p.cost_pkr < 0 || input.cost_pkr === null || input.cost_pkr === '') throw new Error('Invalid product cost: enter what you paid for one item in whole PKR, zero or more.');
   if (!Number.isSafeInteger(p.stock) || p.stock < 0) throw new Error('Invalid stock: enter a whole number of items, zero or more.');
   if (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr)) throw new Error('Invalid sale price: enter a whole PKR amount below the regular price, or leave it blank.');
   if (p.image_url && (!p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || p.image_url.length > 1000)) throw new Error('Invalid product image');
@@ -120,7 +122,38 @@ export default {
         if (!await requireAdmin(request, env)) return json({ error: 'Admin sign-in required.' }, 401);
         if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*,product_variants(*)&order=created_at.desc'));
         if (url.pathname === '/api/admin/orders' && request.method === 'GET') return json(await supabase(env, '/rest/v1/orders?select=*,order_items(*)&order=created_at.desc'));
+        if (url.pathname === '/api/admin/ai-insights' && request.method === 'POST') {
+          if (!env.AI?.run) return json({ error: 'AI insights are not connected yet.' }, 503);
+          const body = await request.text();
+          if (body.length > 4000) return json({ error: 'Invalid analytics summary.' }, 400);
+          let input;
+          try { input = JSON.parse(body); } catch { return json({ error: 'Invalid analytics summary.' }, 400); }
+          const numericKeys = ['delivered_orders','revenue_pkr','known_cogs_pkr','missing_cost_lines','open_orders','open_value_pkr','low_stock_products'];
+          if (!input || numericKeys.some(key => !Number.isSafeInteger(input[key]) || input[key] < 0)) return json({ error: 'Invalid analytics summary.' }, 400);
+          const topProducts = Array.isArray(input.top_products) ? input.top_products.slice(0, 5).map(item => ({
+            name: String(item.name || '').slice(0, 100), units: Number(item.units) || 0, revenue_pkr: Number(item.revenue_pkr) || 0
+          })) : [];
+          const summary = Object.fromEntries(numericKeys.map(key => [key, input[key]]));
+          summary.top_products = topProducts;
+          const answer = await env.AI.run('@cf/zai-org/glm-4.7-flash', {
+            messages: [
+              { role:'system', content:'You advise a small Pakistani clothing store. Give exactly 3 concise, practical business observations based only on the supplied aggregates. Do not invent data or imply profit is known when missing_cost_lines > 0. Product revenue excludes delivery fees. Avoid claims about customers or demand trends without evidence. Plain text only.' },
+              { role:'user', content:JSON.stringify(summary) }
+            ], max_completion_tokens:260, temperature:0.2
+          });
+          const advice = String(answer?.choices?.[0]?.message?.content || answer?.response || '').trim().slice(0, 1800);
+          return advice ? json({ advice }) : json({ error:'AI could not produce an insight. Try again later.' }, 503);
+        }
         if (url.pathname === '/api/admin/subscribers' && request.method === 'GET') return json(await supabase(env, '/rest/v1/newsletter_subscribers?select=email,consented_at&order=consented_at.desc&limit=1000'));
+        const costMatch = url.pathname.match(/^\/api\/admin\/order-items\/([0-9]+)\/cost$/);
+        if (costMatch && request.method === 'PATCH') {
+          const { unit_cost_pkr } = await request.json();
+          if (!Number.isSafeInteger(unit_cost_pkr) || unit_cost_pkr < 0) return json({ error:'Invalid unit cost.' }, 400);
+          const rows = await supabase(env, `/rest/v1/order_items?id=eq.${costMatch[1]}&select=id,unit_cost_pkr`, {
+            method:'PATCH', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify({unit_cost_pkr})
+          });
+          return rows?.length ? json(rows[0]) : json({ error:'Order item not found.' }, 404);
+        }
         if (url.pathname === '/api/admin/images' && request.method === 'POST') {
           const file = (await request.formData()).get('image');
           if (!(file instanceof File) || file.size < 1 || file.size > 5_000_000 || !['image/jpeg','image/png','image/webp'].includes(file.type)) return json({ error: 'Choose a JPG, PNG, or WebP image under 5 MB.' }, 400);
