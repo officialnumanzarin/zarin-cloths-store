@@ -10,8 +10,7 @@ async function supabase(env, path, options = {}) {
   const response = await fetch(`${env.SUPABASE_URL}${path}`, {
     ...options,
     headers: {
-      apikey: env.SUPABASE_SERVICE_ROLE_KEY,
-      authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`,
+      apikey: env.SUPABASE_SECRET_KEY,
       ...(options.headers || {})
     }
   });
@@ -60,8 +59,8 @@ const safeError = error => {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
-    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: 'Store setup is incomplete.' }, 503);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS ? env.ASSETS.fetch(request) : new Response('Not found', { status: 404 });
+    if (!env.SUPABASE_URL || !env.SUPABASE_SECRET_KEY || !env.SUPABASE_PUBLISHABLE_KEY || !env.ADMIN_USER_ID) return json({ error: 'Store setup is incomplete.' }, 503);
     try {
       if (url.pathname === '/api/config' && request.method === 'GET') {
         return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
