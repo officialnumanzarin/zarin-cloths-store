@@ -69,7 +69,8 @@
             <label>Regular price (before discount, PKR)<input name="price" type="number" min="1" step="1" required /></label>
             <label>What you paid for one item (PKR)<input name="cost" type="number" min="0" step="1" required /><small>Private. Used to calculate gross profit on future orders.</small></label>
             <label>Stock (if no colour options)<input name="stock" type="number" min="0" step="1" required /></label>
-            <label>Sale price (optional; customer pays less)<input name="salePrice" type="number" min="1" step="1" /></label>
+            <label class="full-width sale-toggle">Add to On Sale <input name="onSale" type="checkbox" /><small>The product stays in its main category and also appears in On Sale.</small></label>
+            <label>Sale price (PKR)<input name="salePrice" type="number" min="1" step="1" disabled /><small>Required when On Sale is selected; must be below the regular price.</small></label>
             <label>Product photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
             <label>Brand or clothing type<input name="brand" maxlength="80" placeholder="For example, J." /></label>
             <label class="full-width">Description<textarea name="description" rows="3" maxlength="3000"></textarea></label>
@@ -78,8 +79,9 @@
           </div>
         </form>
         <form id="variantForm" class="admin-product-form" hidden><h3 id="variantFormTitle">Add a colour</h3><p class="muted">Colours share the product price but have their own stock and photo. Save the product first, then add each colour with its photo so shoppers can swipe between them.</p><input name="productId" type="hidden" /><input name="variantId" type="hidden" /><input name="imageUrl" type="hidden" /><div class="admin-form-grid"><label>Colour name<input name="colorName" maxlength="80" required /></label><label>Stock for this colour<input name="stock" type="number" min="0" required /></label><label>Colour photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label><label>Available to shoppers <input name="active" type="checkbox" checked /></label><button type="submit" class="button button-dark">Save colour</button></div><div id="variantList" class="admin-list"></div></form>
-        <p class="muted">The On Sale collection includes every product with a sale price.</p>
+        <p class="muted">Edit stock below. Products with colours use the stock for each colour.</p>
         <div class="admin-list" id="adminProductList"></div>
+        <section class="archived-products"><h3>Removed products</h3><p class="muted">Removed products are hidden from shoppers. You can restore them without changing past orders.</p><div class="admin-list" id="adminArchivedList"></div></section>
       </div>
       <div class="admin-view" id="adminOrders" hidden><div id="adminOrderList" class="admin-list"></div></div>
       <div class="admin-view" id="adminSubscribers" hidden><p class="muted">These customers asked for Zarin Cloths email updates. Campaign emails will be available after a sending domain and mailing service are connected.</p><button type="button" class="button button-outline" id="exportSubscribers">Download email list</button><div id="adminSubscriberList" class="admin-list"></div></div>

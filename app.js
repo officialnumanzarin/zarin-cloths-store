@@ -12,6 +12,7 @@ const imageFor = product => product.image_url || CATEGORY_IMAGES[product.categor
 const priceFor = product => product.sale_price_pkr ?? product.price_pkr;
 let products = [];
 let adminProducts = [];
+let archivedProducts = [];
 let orders = [];
 let subscribers = [];
 let cart = [];
@@ -210,7 +211,7 @@ async function finishInvitation(event) {
   } catch (error) { form.reset(); notify(error.message); }
 }
 async function loadAdmin() {
-  [adminProducts, orders, subscribers] = await Promise.all([api('/api/admin/products'), api('/api/admin/orders'), api('/api/admin/subscribers')]);
+  [adminProducts, archivedProducts, orders, subscribers] = await Promise.all([api('/api/admin/products'), api('/api/admin/archived-products'), api('/api/admin/orders'), api('/api/admin/subscribers')]);
   showAdminSignedIn(true);
   renderAdmin();
 }
@@ -222,8 +223,10 @@ function renderAdmin() {
   $('#adminSubscriberList').innerHTML = subscribers.length ? subscribers.map(person => `<div class="admin-item"><div><h4>${escapeHtml(person.email)}</h4><p>Joined ${new Date(person.consented_at).toLocaleDateString('en-PK')}</p></div></div>`).join('') : '<p class="muted">No one has joined the news list yet.</p>';
   $('#adminProductList').innerHTML = adminProducts.map(product => `
     <div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt="">
-    <div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Cost: ${product.cost_pkr == null ? 'Add cost' : money(product.cost_pkr)} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}</p></div>
-    <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button><button data-manage-colors="${product.id}">Colours</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
+    <div class="admin-product-info"><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Cost: ${product.cost_pkr == null ? 'Add cost' : money(product.cost_pkr)} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}${product.sale_price_pkr != null ? ' · On Sale' : ''}</p>
+    <div class="inventory-controls">${(product.product_variants || []).length ? product.product_variants.map(variant => `<div class="inventory-row"><label>${escapeHtml(variant.color_name)} stock<input type="number" min="0" step="1" value="${variant.stock}" data-inventory-stock></label><button type="button" data-save-variant-stock="${variant.id}">Save stock</button></div>`).join('') : `<div class="inventory-row"><label>Stock on hand<input type="number" min="0" step="1" value="${product.stock}" data-inventory-stock></label><button type="button" data-save-product-stock="${product.id}">Save stock</button></div>`}</div></div>
+    <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button><button data-manage-colors="${product.id}">Colours</button><button data-archive-product="${product.id}">Remove</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
+  $('#adminArchivedList').innerHTML = archivedProducts.map(product => `<div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt=""><div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)} · Hidden from shoppers</p></div><div class="admin-item-actions"><button type="button" data-restore-product="${product.id}">Restore</button></div></div>`).join('') || '<p class="muted">No removed products.</p>';
   $('#adminOrderList').innerHTML = orders.length ? orders.map(order => `
     <div class="order-card" data-order-card="${order.id}"><h4>${orderNumber(order.order_number)} · ${escapeHtml(order.customer_name)} · ${money(order.total_pkr)}</h4>
     <p>${new Date(order.created_at).toLocaleString('en-PK')} · ${escapeHtml(order.phone)} · ${escapeHtml(order.email || 'No email')}<br>
@@ -314,12 +317,13 @@ async function saveProduct(event) {
   try {
     const regularPrice = Number(form.elements.price.value);
     const cost = Number(form.elements.cost.value);
-    const salePrice = form.elements.salePrice.value.trim() ? Number(form.elements.salePrice.value) : null;
+    const onSale = form.elements.onSale.checked;
+    const salePrice = onSale && form.elements.salePrice.value.trim() ? Number(form.elements.salePrice.value) : null;
     const stock = Number(form.elements.stock.value);
     if (!Number.isSafeInteger(regularPrice) || regularPrice <= 0) throw new Error('Enter a whole regular price above zero.');
     if (!form.elements.cost.value.trim() || !Number.isSafeInteger(cost) || cost < 0) throw new Error('Enter what you paid for one item in whole PKR, zero or more.');
     if (!Number.isSafeInteger(stock) || stock < 0) throw new Error('Enter a whole stock quantity, zero or more.');
-    if (salePrice !== null && (!Number.isSafeInteger(salePrice) || salePrice <= 0 || salePrice >= regularPrice)) throw new Error('Sale price must be a whole amount below the regular price, or blank.');
+    if (onSale && (salePrice === null || !Number.isSafeInteger(salePrice) || salePrice <= 0 || salePrice >= regularPrice)) throw new Error('Enter a sale price below the regular price to add this product to On Sale.');
     let image_url = form.elements.imageUrl.value.trim() || null;
     const file = form.elements.image.files[0];
     if (file) {
@@ -336,7 +340,7 @@ async function saveProduct(event) {
     await api(id ? `/api/admin/products/${id}` : '/api/admin/products', {
       method:id ? 'PATCH' : 'POST', body:JSON.stringify(product)
     });
-    form.reset(); form.elements.productId.value = ''; $('#productFormTitle').textContent = 'Add a product';
+    form.reset(); form.elements.productId.value = ''; syncSaleInput(); $('#productFormTitle').textContent = 'Add a product';
     await loadAdmin(); await loadProducts(); notify('Product saved.');
   } catch (error) { notify(error.message); } finally { button.disabled = false; }
 }
@@ -430,10 +434,34 @@ document.addEventListener('click', async event => {
       imageUrl:product.image_url ?? ''
     })) form.elements[key].value = value;
     form.elements.published.checked = product.published;
+    form.elements.onSale.checked = product.sale_price_pkr != null;
+    syncSaleInput();
     $('#productFormTitle').textContent = 'Edit product';
     form.scrollIntoView({behavior:'smooth'});
   }
   if (target.dataset.manageColors) showVariantEditor(target.dataset.manageColors);
+  if (target.dataset.saveProductStock || target.dataset.saveVariantStock) {
+    const stockInput = target.closest('.inventory-row').querySelector('[data-inventory-stock]');
+    const stock = Number(stockInput.value);
+    if (!stockInput.value.trim() || !Number.isSafeInteger(stock) || stock < 0) return notify('Enter a whole stock quantity, zero or more.');
+    const path = target.dataset.saveProductStock ? `/api/admin/products/${target.dataset.saveProductStock}/stock` : `/api/admin/variants/${target.dataset.saveVariantStock}/stock`;
+    target.disabled = true;
+    try { await api(path, {method:'PATCH', body:JSON.stringify({stock})}); await loadAdmin(); await loadProducts(); notify('Stock updated.'); }
+    catch (error) { target.disabled = false; notify(error.message); }
+  }
+  if (target.dataset.archiveProduct) {
+    const product = adminProducts.find(item => item.id === target.dataset.archiveProduct);
+    if (product && confirm(`Remove ${product.name} from the store? You can restore it later.`)) {
+      target.disabled = true;
+      try { await api(`/api/admin/products/${product.id}/archive`, {method:'PATCH'}); await loadAdmin(); await loadProducts(); notify('Product removed.'); }
+      catch (error) { target.disabled = false; notify(error.message); }
+    }
+  }
+  if (target.dataset.restoreProduct) {
+    target.disabled = true;
+    try { await api(`/api/admin/products/${target.dataset.restoreProduct}/restore`, {method:'PATCH'}); await loadAdmin(); notify('Product restored. Edit it to make it visible to shoppers.'); }
+    catch (error) { target.disabled = false; notify(error.message); }
+  }
   if (target.dataset.editColor) {
     showVariantEditor(target.dataset.product);
     const variant = adminProducts.find(item => item.id === target.dataset.product)?.product_variants.find(item => item.id === target.dataset.editColor);
@@ -529,7 +557,7 @@ $('#adminButton').addEventListener('click', async () => {
 $('#adminLoginForm').addEventListener('submit', login);
 $('#adminSetupForm').addEventListener('submit', finishInvitation);
 $('#adminSignOut').addEventListener('click', () => {
-  adminToken = ''; adminProducts = []; orders = []; subscribers = []; showAdminSignedIn(false); notify('Signed out.');
+  adminToken = ''; adminProducts = []; archivedProducts = []; orders = []; subscribers = []; showAdminSignedIn(false); notify('Signed out.');
 });
 $('#newsletterForm').addEventListener('submit', async event => {
   event.preventDefault();
@@ -589,6 +617,14 @@ $('#generateInsights').addEventListener('click', async event => {
   } catch (error) { output.textContent = error.message; } finally { button.disabled = false; }
 });
 $('#productForm').addEventListener('submit', saveProduct);
+function syncSaleInput() {
+  const form = $('#productForm');
+  const enabled = form.elements.onSale.checked;
+  form.elements.salePrice.disabled = !enabled;
+  form.elements.salePrice.required = enabled;
+  if (!enabled) form.elements.salePrice.value = '';
+}
+$('#productForm').elements.onSale.addEventListener('change', syncSaleInput);
 $('#variantForm').addEventListener('submit', saveVariant);
 document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('active', tab === button));

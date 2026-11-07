@@ -70,6 +70,10 @@ function validateVariant(input, env) {
   if (variant.image_url && (!variant.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || variant.image_url.length > 1000)) throw new Error('Invalid colour image');
   return variant;
 }
+function validateStock(input) {
+  if (!Number.isSafeInteger(input?.stock) || input.stock < 0) throw new Error('Invalid stock: enter a whole number of items, zero or more.');
+  return input.stock;
+}
 
 const safeError = error => {
   const msg = String(error?.message || 'Request failed');
@@ -86,7 +90,7 @@ export default {
         return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
       }
       if (url.pathname === '/api/products' && request.method === 'GET') {
-        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,product_variants(id,color_name,stock,image_url,active)&published=eq.true&order=created_at.desc', { headers: noStore });
+        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore });
         return json(data);
       }
       if (url.pathname === '/api/newsletter' && request.method === 'POST') {
@@ -120,7 +124,8 @@ export default {
       }
       if (url.pathname.startsWith('/api/admin/')) {
         if (!await requireAdmin(request, env)) return json({ error: 'Admin sign-in required.' }, 401);
-        if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*,product_variants(*)&order=created_at.desc'));
+        if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*,product_variants(*)&archived_at=is.null&order=created_at.desc'));
+        if (url.pathname === '/api/admin/archived-products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=id,name,category,image_url,archived_at&archived_at=not.is.null&order=archived_at.desc'));
         if (url.pathname === '/api/admin/orders' && request.method === 'GET') return json(await supabase(env, '/rest/v1/orders?select=*,order_items(*)&order=created_at.desc'));
         if (url.pathname === '/api/admin/ai-insights' && request.method === 'POST') {
           if (!env.AI?.run) return json({ error: 'AI insights are not connected yet.' }, 503);
@@ -179,11 +184,29 @@ export default {
           const data = await supabase(env, `/rest/v1/product_variants?id=eq.${variantMatch[1]}&product_id=eq.${variant.product_id}&select=*`, { method:'PATCH', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify(variant) });
           return data?.length ? json(data[0]) : json({ error:'Colour not found' }, 404);
         }
+        const variantStockMatch = url.pathname.match(/^\/api\/admin\/variants\/([0-9a-f-]{36})\/stock$/i);
+        if (variantStockMatch && request.method === 'PATCH') {
+          const stock = validateStock(await request.json());
+          const data = await supabase(env, `/rest/v1/product_variants?id=eq.${variantStockMatch[1]}&select=id,stock`, { method:'PATCH', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify({stock}) });
+          return data?.length ? json(data[0]) : json({ error:'Colour not found' }, 404);
+        }
+        const productStockMatch = url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})\/stock$/i);
+        if (productStockMatch && request.method === 'PATCH') {
+          const stock = validateStock(await request.json());
+          const data = await supabase(env, `/rest/v1/products?id=eq.${productStockMatch[1]}&archived_at=is.null&select=id,stock`, { method:'PATCH', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify({stock,updated_at:new Date().toISOString()}) });
+          return data?.length ? json(data[0]) : json({ error:'Product not found' }, 404);
+        }
+        const productArchiveMatch = url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})\/(archive|restore)$/i);
+        if (productArchiveMatch && request.method === 'PATCH') {
+          const archived_at = productArchiveMatch[2] === 'archive' ? new Date().toISOString() : null;
+          const data = await supabase(env, `/rest/v1/products?id=eq.${productArchiveMatch[1]}&select=id,archived_at,published`, { method:'PATCH', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify({archived_at,published:false,updated_at:new Date().toISOString()}) });
+          return data?.length ? json(data[0]) : json({ error:'Product not found' }, 404);
+        }
         const productMatch = url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
         if (productMatch && request.method === 'PATCH') {
           const input = await request.json();
           const product = validateProduct(input, env);
-          const data = await supabase(env, `/rest/v1/products?id=eq.${productMatch[1]}&select=*`, { method: 'PATCH', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify(product) });
+          const data = await supabase(env, `/rest/v1/products?id=eq.${productMatch[1]}&archived_at=is.null&select=*`, { method: 'PATCH', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify(product) });
           return data?.length ? json(data[0]) : json({ error: 'Product not found' }, 404);
         }
         const orderMatch = url.pathname.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})$/i);
