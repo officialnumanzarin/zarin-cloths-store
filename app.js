@@ -66,7 +66,7 @@ function renderProducts() {
       <div class="product-details"><span class="product-category">${escapeHtml(product.category)}</span>
       <h3 class="product-title">${escapeHtml(product.name)}</h3>
       <div class="product-price">${money(priceFor(product))}${product.sale_price_pkr !== null ? `<span class="old-price">${money(product.price_pkr)}</span>` : ''}</div>
-      <p class="muted">Availability confirmed after your order request</p></div>
+      <p class="muted">Availability confirmed after your order request</p><button class="product-details-link" data-view="${product.id}">View details</button></div>
     </article>`).join('');
   $('#emptyState').hidden = list.length > 0;
 }
@@ -85,6 +85,19 @@ function addToCart(id) {
   else cart.push({id, name:product.name, image:imageFor(product), price:priceFor(product), quantity:1});
   renderCart();
   notify('Added to your bag. Stock will be confirmed after checkout.');
+}
+function showProduct(id) {
+  const product = products.find(item => item.id === id);
+  if (!product) return;
+  $('#detailImage').src = imageFor(product);
+  $('#detailImage').alt = product.name;
+  $('#detailCategory').textContent = product.category;
+  $('#detailName').textContent = product.name;
+  $('#detailPrice').textContent = product.sale_price_pkr === null
+    ? money(product.price_pkr) : `${money(product.sale_price_pkr)}  ·  Was ${money(product.price_pkr)}`;
+  $('#detailDescription').textContent = product.description || 'Contact us for more details about this item.';
+  $('#detailAdd').dataset.add = product.id;
+  openOverlay('productOverlay');
 }
 function renderCart() {
   $('#cartCount').textContent = count();
@@ -214,6 +227,7 @@ document.addEventListener('click', async event => {
   const target = event.target.closest('button, a');
   if (!target) return;
   if (target.dataset.category) setCategory(target.dataset.category);
+  if (target.dataset.view) showProduct(target.dataset.view);
   if (target.dataset.add) addToCart(target.dataset.add);
   if (target.dataset.close) closeOverlay(target.dataset.close);
   if (target.dataset.remove) { cart = cart.filter(item => item.id !== target.dataset.remove); renderCart(); }
