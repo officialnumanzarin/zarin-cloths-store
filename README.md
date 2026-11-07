@@ -1,27 +1,29 @@
-# Zarin Cloths — local storefront preview
+# Zarin Cloths
 
-This is the first, local-only interface preview for Zarin Cloths. Open `index.html` in a browser to explore it.
+Mobile-first ecommerce storefront for Pakistan, with a private owner dashboard and cash-on-delivery order requests.
 
-## Included in this preview
+## Architecture
 
-- Mobile-first storefront with four collections and a separate **On Sale** collection.
-- Generated collection cover imagery and a code-drawn Zarin Cloths mark.
-- Search, price sorting, bag, sample cash-on-delivery checkout and a local admin dashboard.
-- Configured delivery rule: **Rs 250 for the first item, then Rs 50 for each additional item**.
-- Owner/admin identity shown as `officialnumanzarin@gmail.com`; customer contact shown as `zarincloths@gmail.com` and `0348 9695139`.
+- Cloudflare Worker in `backend/worker.js` serves the API and static files.
+- Supabase stores products, order requests and uploaded product photos. `backend/schema.sql` describes a new project schema.
+- Supabase Auth signs in the sole store owner. The Worker validates the signed-in user ID and verified email before any management action.
+- Shopify remains an independent store. Zarin order requests start as **Pending stock confirmation**; the owner checks Shopify stock before confirming.
 
-## Preview limitations
+The four product categories are Men's Unstitched, Women's Clothing, Shawls, and Home & Accessories. **On Sale** is a collection filter for products that have a sale price.
 
-Products, preview orders, and uploaded photos are saved only in the current browser's local storage. The admin view is **not protected by sign-in**, and checkout does not submit real orders or contact the store. The sample products and prices are placeholders. Do not use this preview to accept customer information or live orders.
+## Delivery
 
-Before launch, connect a real database and image storage, add server-enforced administrator sign-in for `officialnumanzarin@gmail.com`, configure backups and order notifications, replace the sample products with approved inventory, and review the final shipping policy. Hosting/domain work is intentionally deferred. This build does not access or change Shopify or any domain.
+Cash on delivery throughout Pakistan. Shipping is Rs 250 for the first item plus Rs 50 for each additional item. The database calculates order prices and delivery charges; browser totals are estimates until submission.
 
-## Production preparation
+## Deployment checklist
 
-`backend/schema.sql` contains the proposed product, order, and stock schema, including an atomic COD order function. `backend/worker.js` contains a Cloudflare Worker API for catalogue access, order placement, and admin management. These files are **prepared source only**; they have not been applied to a Supabase project or deployed. The local `index.html` still uses browser storage and is not wired to the API.
+1. Accept the Supabase owner invitation sent to `officialnumanzarin@gmail.com` and set a password there.
+2. Upload `public/` and `backend/worker.js` to the private GitHub repository.
+3. Deploy a Cloudflare Worker from the repository with the Worker script as its entry point and `public/` as its static asset directory.
+4. Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ADMIN_USER_ID`, and `SUPABASE_SERVICE_ROLE_KEY` as Cloudflare Worker settings. The service-role key must be a **secret**, never committed or sent to the browser.
+5. Set the Supabase Auth site URL and redirect allowlist to the Worker URL.
+6. Test owner sign-in, catalogue loading, image upload, product editing, and order workflow on the Worker URL.
+7. Add order abuse protection and a reliable owner notification path before enabling checkout. Set `CHECKOUT_ENABLED=true` only after verification.
+8. Publish the imported Shopify products only after the store is ready. They were imported unpublished; Shopify stock is not automatically synchronized.
 
-Before a real launch, the owner must finish Supabase sign-in, select or create a dedicated project, create a verified Auth user for `officialnumanzarin@gmail.com`, and provide account access through official authorization. The Worker then needs `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `ADMIN_USER_ID`, and the secret `SUPABASE_SERVICE_ROLE_KEY` in Cloudflare's secret settings. `CHECKOUT_ENABLED` must stay unset until the production storefront, admin login, order notifications, abuse protection, and order flow have been checked end to end. Never put the service role key in browser code, GitHub, or chat.
-
-## Next steps
-
-When ready, create accounts under your own control for the chosen code host, database/storage service, and hosting provider. We can then connect the project through their official authorization screens—never by sending passwords or private API keys in chat—and implement secure product management and real COD orders.
+Do not point an existing Shopify domain at this Worker unless the owner explicitly chooses to migrate it.

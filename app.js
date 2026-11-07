@@ -1,141 +1,273 @@
-const ADMIN_EMAIL = 'officialnumanzarin@gmail.com';
 const CATEGORY_IMAGES = {
   "Men's Unstitched": 'assets/mens-category.png',
-  'Women\'s Clothing': 'assets/womens-category.png',
+  "Women's Clothing": 'assets/womens-category.png',
   Shawls: 'assets/shawls-category.png',
-  'Home & Accessories': 'assets/home-category.png',
-  'On Sale': 'assets/womens-category.png'
+  'Home & Accessories': 'assets/home-category.png'
 };
-const seedProducts = [
-  { id: 'm-01', name: 'The Everyday Edit', category: "Men's Unstitched", price: 3950, stock: 12, description: 'A refined fabric selection for everyday wear.', image: CATEGORY_IMAGES["Men's Unstitched"] },
-  { id: 'm-02', name: 'Classic Olive Weave', category: "Men's Unstitched", price: 4250, stock: 8, description: 'Soft textured fabric in a timeless olive tone.', image: CATEGORY_IMAGES["Men's Unstitched"] },
-  { id: 'w-01', name: 'Rose Garden Suit', category: "Women's Clothing", price: 6250, stock: 6, description: 'An embroidered ensemble in warm rose and cream.', image: CATEGORY_IMAGES["Women's Clothing"] },
-  { id: 'w-02', name: 'Soft Petal Edit', category: "Women's Clothing", price: 4950, stock: 9, description: 'A graceful, easy-to-style seasonal favourite.', image: CATEGORY_IMAGES["Women's Clothing"] },
-  { id: 's-01', name: 'Heritage Woven Shawl', category: 'Shawls', price: 3250, stock: 7, description: 'A soft woven layer in earthy, versatile shades.', image: CATEGORY_IMAGES.Shawls },
-  { id: 'h-01', name: 'Quiet Bloom Cushion', category: 'Home & Accessories', price: 1850, stock: 14, description: 'A considered embroidered accent for your home.', image: CATEGORY_IMAGES['Home & Accessories'] },
-  { id: 'sale-01', name: 'Last Season Find', category: 'On Sale', price: 4600, salePrice: 3450, stock: 4, description: 'A special price on a limited seasonal selection.', image: CATEGORY_IMAGES['On Sale'] }
-];
-const readStore = (key, fallback) => {
-  try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
+const CATEGORIES = Object.keys(CATEGORY_IMAGES);
+const $ = selector => document.querySelector(selector);
+const money = value => `Rs ${Number(value || 0).toLocaleString('en-PK')}`;
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
+const imageFor = product => product.image_url || CATEGORY_IMAGES[product.category] || CATEGORY_IMAGES.Shawls;
+const priceFor = product => product.sale_price_pkr ?? product.price_pkr;
+let products = [];
+let adminProducts = [];
+let orders = [];
+let cart = [];
+let category = '';
+let adminToken = '';
+let authConfig = null;
+const notify = message => {
+  const el = $('#toast');
+  el.textContent = message;
+  el.classList.add('show');
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => el.classList.remove('show'), 4000);
 };
-let products = readStore('zarin-preview-products', seedProducts);
-let cart = readStore('zarin-preview-cart', []);
-let orders = readStore('zarin-preview-orders', []);
-let activeCategory = '';
-const money = n => `Rs ${Number(n || 0).toLocaleString('en-PK')}`;
-const persist = () => {
-  localStorage.setItem('zarin-preview-products', JSON.stringify(products));
-  localStorage.setItem('zarin-preview-cart', JSON.stringify(cart));
-  localStorage.setItem('zarin-preview-orders', JSON.stringify(orders));
-};
-const toast = message => {
-  const el = document.querySelector('#toast'); el.textContent = message; el.classList.add('show');
-  clearTimeout(toast.timer); toast.timer = setTimeout(() => el.classList.remove('show'), 2400);
-};
-const itemCount = () => cart.reduce((sum, item) => sum + item.quantity, 0);
-const subtotal = () => cart.reduce((sum, item) => sum + (item.price * item.quantity), 0);
-const deliveryFee = () => itemCount() ? 250 + (itemCount() - 1) * 50 : 0;
-const actualPrice = product => Number(product.salePrice || product.price);
-
-function renderCategories() {
-  const categories = [
-    ["Men's Unstitched", 'A considered classic'],
-    ["Women's Clothing", 'Soft details, lovely layers'],
-    ['Shawls', 'A little warmth'],
-    ['Home & Accessories', 'Thoughtful finishing touches'],
-    ['On Sale', 'Special finds, special prices']
-  ];
-  document.querySelector('#categoryGrid').innerHTML = categories.map(([name, caption]) => `
-    <button class="category-card ${name === 'On Sale' ? 'sale-card' : ''}" data-category="${name}">
-      ${name === 'On Sale' ? '<span class="sale-art"></span>' : `<img src="${CATEGORY_IMAGES[name]}" alt="${name}" loading="lazy">`}
-      <span class="category-overlay"><strong>${name}</strong><small>${caption}</small></span>
-    </button>`).join('');
-  document.querySelectorAll('.category-card').forEach(button => button.addEventListener('click', () => setCategory(button.dataset.category)));
+const count = () => cart.reduce((sum, item) => sum + item.quantity, 0);
+const subtotal = () => cart.reduce((sum, item) => sum + item.quantity * item.price, 0);
+const delivery = () => count() ? 250 + 50 * (count() - 1) : 0;
+async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (adminToken) headers.authorization = `Bearer ${adminToken}`;
+  if (options.body && !(options.body instanceof FormData)) headers['content-type'] = 'application/json';
+  const response = await fetch(path, { ...options, headers, cache: 'no-store' });
+  let data;
+  try { data = await response.json(); } catch { data = null; }
+  if (!response.ok) throw new Error(data?.error || 'The store could not complete that request.');
+  return data;
 }
-function visibleProducts() {
-  const query = document.querySelector('#searchInput').value.trim().toLowerCase();
-  let list = products.filter(p => (!activeCategory || p.category === activeCategory) && (!query || `${p.name} ${p.category} ${p.description}`.toLowerCase().includes(query)));
-  const sort = document.querySelector('#sortSelect').value;
-  if (sort === 'price-low') list.sort((a,b) => actualPrice(a) - actualPrice(b));
-  if (sort === 'price-high') list.sort((a,b) => actualPrice(b) - actualPrice(a));
+function renderCategories() {
+  const captions = ['A considered classic','Soft details, lovely layers','A little warmth','Thoughtful finishing touches'];
+  $('#categoryGrid').innerHTML = [...CATEGORIES, 'On Sale'].map((name, index) => `
+    <button class="category-card ${name === 'On Sale' ? 'sale-card' : ''}" data-category="${escapeHtml(name)}">
+      ${name === 'On Sale' ? '<span class="sale-art"></span>' : `<img src="${CATEGORY_IMAGES[name]}" alt="" loading="lazy">`}
+      <span class="category-overlay"><strong>${escapeHtml(name)}</strong><small>${name === 'On Sale' ? 'Special finds, special prices' : captions[index]}</small></span>
+    </button>`).join('');
+}
+function filteredProducts() {
+  const query = $('#searchInput').value.trim().toLowerCase();
+  const list = products.filter(product =>
+    (!category || (category === 'On Sale' ? product.sale_price_pkr !== null : product.category === category)) &&
+    (!query || `${product.name} ${product.category} ${product.description}`.toLowerCase().includes(query)));
+  if ($('#sortSelect').value === 'price-low') list.sort((a,b) => priceFor(a) - priceFor(b));
+  if ($('#sortSelect').value === 'price-high') list.sort((a,b) => priceFor(b) - priceFor(a));
   return list;
 }
 function renderProducts() {
-  const list = visibleProducts();
-  document.querySelector('#collectionTitle').textContent = activeCategory || 'A few favourites';
-  document.querySelector('#productGrid').innerHTML = list.map(p => `
-    <article class="product-card"><div class="product-image"><img src="${p.image || CATEGORY_IMAGES[p.category]}" alt="${p.name}" loading="lazy">${p.salePrice ? '<span class="product-badge">Special price</span>' : ''}${p.stock < 1 ? '<span class="product-badge">Sold out</span>' : ''}<button class="quick-add" data-add="${p.id}" ${p.stock < 1 ? 'disabled' : ''}>${p.stock < 1 ? 'Currently unavailable' : 'Add to bag +'}</button></div><div class="product-details"><span class="product-category">${p.category}</span><h3 class="product-title">${p.name}</h3><div class="product-price">${money(actualPrice(p))}${p.salePrice ? `<span class="old-price">${money(p.price)}</span>` : ''}</div></div></article>`).join('');
-  document.querySelector('#emptyState').hidden = list.length > 0;
-  document.querySelectorAll('[data-add]').forEach(button => button.addEventListener('click', () => addToCart(button.dataset.add)));
+  $('#collectionTitle').textContent = category || 'Shop the collection';
+  const list = filteredProducts();
+  $('#productGrid').innerHTML = list.map(product => `
+    <article class="product-card">
+      <div class="product-image"><img src="${escapeHtml(imageFor(product))}" alt="${escapeHtml(product.name)}" loading="lazy">
+      ${product.sale_price_pkr !== null ? '<span class="product-badge">Special price</span>' : ''}
+      <button class="quick-add" data-add="${product.id}">Add to bag +</button></div>
+      <div class="product-details"><span class="product-category">${escapeHtml(product.category)}</span>
+      <h3 class="product-title">${escapeHtml(product.name)}</h3>
+      <div class="product-price">${money(priceFor(product))}${product.sale_price_pkr !== null ? `<span class="old-price">${money(product.price_pkr)}</span>` : ''}</div>
+      <p class="muted">Availability confirmed after your order request</p></div>
+    </article>`).join('');
+  $('#emptyState').hidden = list.length > 0;
 }
-function setCategory(category) {
-  activeCategory = category;
-  document.querySelector('#searchInput').value = '';
-  document.querySelector('#shop').scrollIntoView({ behavior: 'smooth' });
-  document.querySelector('#mainNav').classList.remove('open');
+function setCategory(value) {
+  category = value;
+  $('#searchInput').value = '';
+  $('#mainNav').classList.remove('open');
   renderProducts();
+  $('#shop').scrollIntoView({behavior:'smooth'});
 }
 function addToCart(id) {
-  const product = products.find(p => p.id === id); if (!product || product.stock < 1) return;
+  const product = products.find(item => item.id === id);
+  if (!product) return;
   const existing = cart.find(item => item.id === id);
-  if (existing) { if (existing.quantity >= product.stock) return toast('That is all the available preview stock.'); existing.quantity += 1; }
-  else cart.push({ id, quantity: 1, name: product.name, category: product.category, image: product.image || CATEGORY_IMAGES[product.category], price: actualPrice(product) });
-  persist(); renderCart(); toast(`${product.name} added to your bag.`);
-}
-function changeQuantity(id, delta) {
-  const row = cart.find(item => item.id === id); const product = products.find(p => p.id === id); if (!row) return;
-  row.quantity += delta;
-  if (row.quantity < 1) cart = cart.filter(item => item.id !== id);
-  else if (product && row.quantity > product.stock) { row.quantity = product.stock; toast('Preview stock limit reached.'); }
-  persist(); renderCart();
+  if (existing) existing.quantity += 1;
+  else cart.push({id, name:product.name, image:imageFor(product), price:priceFor(product), quantity:1});
+  renderCart();
+  notify('Added to your bag. Stock will be confirmed after checkout.');
 }
 function renderCart() {
-  const count = itemCount();
-  document.querySelector('#cartCount').textContent = count;
-  document.querySelector('#drawerCount').textContent = `(${count})`;
-  document.querySelector('#cartItems').innerHTML = cart.length ? cart.map(item => `<div class="cart-row"><img src="${item.image}" alt=""><div><h3>${item.name}</h3><p>${money(item.price)} each</p><div class="quantity-control"><button data-qty="-1" data-id="${item.id}" aria-label="Remove one">−</button><span>${item.quantity}</span><button data-qty="1" data-id="${item.id}" aria-label="Add one">+</button></div></div><button class="remove-link" data-remove="${item.id}">Remove</button></div>`).join('') : '<div class="empty-state">Your bag is waiting for something lovely.</div>';
-  document.querySelector('#cartSubtotal').textContent = money(subtotal());
-  document.querySelector('#cartShipping').textContent = money(deliveryFee());
-  document.querySelector('#cartTotal').textContent = money(subtotal() + deliveryFee());
-  document.querySelector('#shippingNote').textContent = count ? `Delivery: Rs 250 for the first item, then Rs 50 for each additional item (${count} ${count === 1 ? 'item' : 'items'}).` : 'Nationwide delivery across Pakistan.';
-  document.querySelectorAll('[data-qty]').forEach(b => b.addEventListener('click', () => changeQuantity(b.dataset.id, Number(b.dataset.qty))));
-  document.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', () => { cart = cart.filter(item => item.id !== b.dataset.remove); persist(); renderCart(); }));
+  $('#cartCount').textContent = count();
+  $('#drawerCount').textContent = `(${count()})`;
+  $('#cartItems').innerHTML = cart.length ? cart.map(item => `
+    <div class="cart-row"><img src="${escapeHtml(item.image)}" alt=""><div><h3>${escapeHtml(item.name)}</h3>
+    <p>${money(item.price)} each</p><div class="quantity-control">
+    <button data-qty="-1" data-id="${item.id}" aria-label="Remove one">−</button><span>${item.quantity}</span>
+    <button data-qty="1" data-id="${item.id}" aria-label="Add one">+</button></div></div>
+    <button class="remove-link" data-remove="${item.id}">Remove</button></div>`).join('') :
+    '<div class="empty-state">Your bag is waiting for something lovely.</div>';
+  $('#cartSubtotal').textContent = money(subtotal());
+  $('#cartShipping').textContent = money(delivery());
+  $('#cartTotal').textContent = money(subtotal() + delivery());
+  $('#shippingNote').textContent = count() ? `Delivery: Rs 250 for the first item, plus Rs 50 for each additional item. Stock is confirmed before we accept your request.` : 'Nationwide delivery across Pakistan.';
 }
-function openOverlay(id) { document.querySelector(`#${id}`).hidden = false; document.body.style.overflow = 'hidden'; }
-function closeOverlay(id) { document.querySelector(`#${id}`).hidden = true; if (!document.querySelector('.overlay:not([hidden])')) document.body.style.overflow = ''; }
+function openOverlay(id) { $('#' + id).hidden = false; document.body.style.overflow = 'hidden'; }
+function closeOverlay(id) {
+  $('#' + id).hidden = true;
+  if (!document.querySelector('.overlay:not([hidden])')) document.body.style.overflow = '';
+}
+function showAdminSignedIn(signedIn) {
+  $('#adminLogin').hidden = signedIn;
+  $('#adminContent').hidden = !signedIn;
+}
+async function loadAdmin() {
+  [adminProducts, orders] = await Promise.all([api('/api/admin/products'), api('/api/admin/orders')]);
+  showAdminSignedIn(true);
+  renderAdmin();
+}
 function renderAdmin() {
-  document.querySelector('#adminProductCount').textContent = products.length;
-  document.querySelector('#adminLowStock').textContent = products.filter(p => p.stock <= 5).length;
-  document.querySelector('#orderBadge').textContent = orders.length;
-  document.querySelector('#adminProductList').innerHTML = products.map(p => `<div class="admin-item"><img src="${p.image || CATEGORY_IMAGES[p.category]}" alt=""><div><h4>${p.name}</h4><p>${p.category} · ${money(actualPrice(p))} · Stock: ${p.stock}</p></div><div class="admin-item-actions"><button data-stock="-1" data-id="${p.id}">− stock</button><button data-stock="1" data-id="${p.id}">+ stock</button><button class="delete-button" data-delete="${p.id}">Remove</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
-  document.querySelector('#adminOrderList').innerHTML = orders.length ? [...orders].reverse().map(o => `<div class="order-card"><h4>${o.name} · ${money(o.total)}</h4><p>${o.date} · ${o.phone}<br>${o.address}, ${o.city}, ${o.region}<br>${o.items.map(i => `${i.name} × ${i.quantity}`).join(' · ')}<br>Payment: Cash on delivery · Status: ${o.status}</p><select data-order-status="${o.id}"><option ${o.status === 'New' ? 'selected' : ''}>New</option><option ${o.status === 'Confirmed' ? 'selected' : ''}>Confirmed</option><option ${o.status === 'Packed' ? 'selected' : ''}>Packed</option><option ${o.status === 'Dispatched' ? 'selected' : ''}>Dispatched</option><option ${o.status === 'Delivered' ? 'selected' : ''}>Delivered</option><option ${o.status === 'Cancelled' ? 'selected' : ''}>Cancelled</option></select></div>`).join('') : '<div class="empty-state">Preview orders will appear here.</div>';
-  document.querySelectorAll('[data-stock]').forEach(b => b.addEventListener('click', () => { const p = products.find(x => x.id === b.dataset.id); if (!p) return; p.stock = Math.max(0, p.stock + Number(b.dataset.stock)); persist(); renderAdmin(); renderProducts(); }));
-  document.querySelectorAll('[data-delete]').forEach(b => b.addEventListener('click', () => { products = products.filter(p => p.id !== b.dataset.delete); cart = cart.filter(i => i.id !== b.dataset.delete); persist(); renderAdmin(); renderProducts(); renderCart(); }));
-  document.querySelectorAll('[data-order-status]').forEach(s => s.addEventListener('change', () => { const order = orders.find(o => o.id === s.dataset.orderStatus); if (order) { order.status = s.value; persist(); } }));
+  $('#adminProductCount').textContent = adminProducts.length;
+  $('#adminLowStock').textContent = adminProducts.filter(p => p.stock <= 5).length;
+  $('#orderBadge').textContent = orders.filter(o => o.status === 'Pending stock confirmation').length;
+  $('#adminProductList').innerHTML = adminProducts.map(product => `
+    <div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt="">
+    <div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)} · ${money(priceFor(product))} · Shopify stock snapshot: ${product.stock} · ${product.published ? 'Visible' : 'Hidden'}</p></div>
+    <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
+  $('#adminOrderList').innerHTML = orders.length ? orders.map(order => `
+    <div class="order-card"><h4>${escapeHtml(order.customer_name)} · ${money(order.total_pkr)}</h4>
+    <p>${new Date(order.created_at).toLocaleString('en-PK')} · ${escapeHtml(order.phone)}<br>
+    ${escapeHtml(order.address)}, ${escapeHtml(order.city)}, ${escapeHtml(order.region)}<br>
+    ${order.order_items.map(item => `${escapeHtml(item.product_name)} × ${item.quantity}`).join(' · ')}<br>
+    Delivery ${money(order.delivery_pkr)} · Cash on delivery</p>
+    <label>Status <select data-order-status="${order.id}">${['Pending stock confirmation','Confirmed','Packed','Dispatched','Delivered','Cancelled'].map(status =>
+      `<option ${order.status === status ? 'selected' : ''}>${status}</option>`).join('')}</select></label>
+    <p class="muted">Check current Shopify stock before selecting Confirmed.</p></div>`).join('') :
+    '<div class="empty-state">Order requests will appear here.</div>';
 }
-document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => closeOverlay(b.dataset.close)));
-document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e => { if (e.target === o) closeOverlay(o.id); }));
-document.querySelector('#cartButton').addEventListener('click', () => { renderCart(); openOverlay('cartOverlay'); });
-document.querySelector('#checkoutButton').addEventListener('click', () => { if (!cart.length) return toast('Add a piece to your bag first.'); closeOverlay('cartOverlay'); document.querySelector('#checkoutSummary').innerHTML = `${itemCount()} item(s) · ${money(subtotal())} subtotal<br>Delivery: ${money(deliveryFee())}<br><b>Total due on delivery: ${money(subtotal() + deliveryFee())}</b>`; openOverlay('checkoutOverlay'); });
-document.querySelector('#checkoutForm').addEventListener('submit', e => {
-  e.preventDefault(); if (!cart.length) return;
-  const data = Object.fromEntries(new FormData(e.currentTarget));
-  for (const item of cart) { const product = products.find(p => p.id === item.id); if (product) product.stock = Math.max(0, product.stock - item.quantity); }
-  orders.push({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), date: new Date().toLocaleString(), ...data, items: [...cart], subtotal: subtotal(), delivery: deliveryFee(), total: subtotal() + deliveryFee(), status: 'New' });
-  cart = []; persist(); e.currentTarget.reset(); renderCart(); renderProducts(); renderAdmin(); closeOverlay('checkoutOverlay'); toast('Preview order saved in this browser only.');
+async function login(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const email = form.elements.email.value.trim().toLowerCase();
+  if (email !== 'officialnumanzarin@gmail.com') return notify('Use the store owner email.');
+  try {
+    authConfig ||= await api('/api/config');
+    const response = await fetch(`${authConfig.supabase_url}/auth/v1/token?grant_type=password`, {
+      method:'POST', headers:{'content-type':'application/json',apikey:authConfig.supabase_publishable_key},
+      body:JSON.stringify({email,password:form.elements.password.value})
+    });
+    const session = await response.json();
+    form.elements.password.value = '';
+    if (!response.ok || !session.access_token) throw new Error('Sign-in failed. Accept the Supabase invitation and set your password first.');
+    adminToken = session.access_token;
+    await loadAdmin();
+  } catch (error) { adminToken = ''; notify(error.message); }
+}
+async function saveProduct(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    let image_url = form.elements.imageUrl.value.trim() || null;
+    const file = form.elements.image.files[0];
+    if (file) {
+      const body = new FormData(); body.append('image',file);
+      image_url = (await api('/api/admin/images',{method:'POST',body})).image_url;
+    }
+    const product = {
+      name:form.elements.name.value.trim(), category:form.elements.category.value,
+      description:form.elements.description.value.trim(), price_pkr:Number(form.elements.price.value),
+      sale_price_pkr:form.elements.salePrice.value ? Number(form.elements.salePrice.value) : null,
+      stock:Number(form.elements.stock.value), image_url, published:form.elements.published.checked
+    };
+    const id = form.elements.productId.value;
+    await api(id ? `/api/admin/products/${id}` : '/api/admin/products', {
+      method:id ? 'PATCH' : 'POST', body:JSON.stringify(product)
+    });
+    form.reset(); form.elements.productId.value = ''; $('#productFormTitle').textContent = 'Add a product';
+    await loadAdmin(); await loadProducts(); notify('Product saved.');
+  } catch (error) { notify(error.message); } finally { button.disabled = false; }
+}
+async function loadProducts() {
+  products = await api('/api/products');
+  cart = cart.filter(item => products.some(product => product.id === item.id));
+  for (const item of cart) {
+    const product = products.find(p => p.id === item.id);
+    item.price = priceFor(product); item.name = product.name; item.image = imageFor(product);
+  }
+  renderProducts(); renderCart();
+}
+document.addEventListener('click', async event => {
+  const target = event.target.closest('button, a');
+  if (!target) return;
+  if (target.dataset.category) setCategory(target.dataset.category);
+  if (target.dataset.add) addToCart(target.dataset.add);
+  if (target.dataset.close) closeOverlay(target.dataset.close);
+  if (target.dataset.remove) { cart = cart.filter(item => item.id !== target.dataset.remove); renderCart(); }
+  if (target.dataset.qty) {
+    const item = cart.find(row => row.id === target.dataset.id);
+    if (item) { item.quantity += Number(target.dataset.qty); if (item.quantity < 1) cart = cart.filter(row => row.id !== item.id); renderCart(); }
+  }
+  if (target.dataset.edit) {
+    const product = adminProducts.find(row => row.id === target.dataset.edit);
+    const form = $('#productForm');
+    for (const [key,value] of Object.entries({
+      productId:product.id,name:product.name,category:product.category,price:product.price_pkr,
+      stock:product.stock,salePrice:product.sale_price_pkr ?? '',description:product.description,
+      imageUrl:product.image_url ?? ''
+    })) form.elements[key].value = value;
+    form.elements.published.checked = product.published;
+    $('#productFormTitle').textContent = 'Edit product';
+    form.scrollIntoView({behavior:'smooth'});
+  }
 });
-document.querySelector('#adminButton').addEventListener('click', () => { renderAdmin(); openOverlay('adminOverlay'); });
-document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => { document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === button)); document.querySelector('#adminProducts').hidden = button.dataset.tab !== 'products'; document.querySelector('#adminOrders').hidden = button.dataset.tab !== 'orders'; }));
-document.querySelector('#productForm').addEventListener('submit', e => {
-  e.preventDefault(); const form = e.currentTarget; const values = Object.fromEntries(new FormData(form)); const file = form.elements.image.files[0];
-  const save = image => { products.unshift({ id: `new-${Date.now()}`, name: values.name.trim(), category: values.category, price: Number(values.price), salePrice: values.salePrice ? Number(values.salePrice) : null, stock: Number(values.stock), description: values.description.trim(), image: image || CATEGORY_IMAGES[values.category] }); persist(); renderAdmin(); renderProducts(); form.reset(); toast('Product added to this browser preview.'); };
-  if (file) { const reader = new FileReader(); reader.onload = () => save(reader.result); reader.readAsDataURL(file); } else save('');
+document.addEventListener('change', async event => {
+  if (!event.target.dataset.orderStatus) return;
+  const select = event.target;
+  const order = orders.find(item => item.id === select.dataset.orderStatus);
+  if (select.value === 'Confirmed' && order.status === 'Pending stock confirmation' &&
+      !confirm('Have you checked current Shopify stock for every item in this order?')) {
+    select.value = order.status; return;
+  }
+  try {
+    await api(`/api/admin/orders/${order.id}`,{method:'PATCH',body:JSON.stringify({status:select.value})});
+    order.status = select.value; renderAdmin(); notify('Order status updated.');
+  } catch (error) { select.value = order.status; notify(error.message); }
 });
-document.querySelector('#searchInput').addEventListener('input', renderProducts);
-document.querySelector('#sortSelect').addEventListener('change', renderProducts);
-document.querySelectorAll('[data-category-link]').forEach(link => link.addEventListener('click', () => setCategory(link.dataset.categoryLink)));
-document.querySelector('#searchButton').addEventListener('click', () => { document.querySelector('#shop').scrollIntoView({ behavior: 'smooth' }); document.querySelector('#searchInput').focus({ preventScroll: true }); });
-document.querySelector('#menuToggle').addEventListener('click', () => document.querySelector('#mainNav').classList.toggle('open'));
-document.querySelector('#newsletterForm').addEventListener('submit', e => { e.preventDefault(); e.currentTarget.reset(); toast('Thanks for your interest in Zarin Cloths.'); });
-document.querySelector('#year').textContent = new Date().getFullYear();
-renderCategories(); renderProducts(); renderCart();
+document.querySelectorAll('.overlay').forEach(overlay =>
+  overlay.addEventListener('click', event => { if (event.target === overlay) closeOverlay(overlay.id); }));
+$('#cartButton').addEventListener('click', () => { renderCart(); openOverlay('cartOverlay'); });
+$('#checkoutButton').addEventListener('click', () => {
+  if (!cart.length) return notify('Add an item first.');
+  closeOverlay('cartOverlay');
+  $('#checkoutSummary').innerHTML = `${count()} item(s) · ${money(subtotal())} subtotal<br>
+    Delivery: ${money(delivery())}<br><b>Estimated total due on delivery: ${money(subtotal()+delivery())}</b>`;
+  openOverlay('checkoutOverlay');
+});
+$('#checkoutForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const fields = Object.fromEntries(new FormData(form));
+    const result = await api('/api/orders',{method:'POST',body:JSON.stringify({...fields,items:cart.map(item => ({id:item.id,quantity:item.quantity}))})});
+    cart = []; renderCart(); form.reset(); closeOverlay('checkoutOverlay');
+    notify(`Request received: ${result.order_id.slice(0,8)}. We will confirm stock before accepting it.`);
+  } catch (error) { notify(error.message); } finally { button.disabled = false; }
+});
+$('#adminButton').addEventListener('click', async () => {
+  openOverlay('adminOverlay');
+  if (adminToken) try { await loadAdmin(); } catch { adminToken = ''; showAdminSignedIn(false); }
+});
+$('#adminLoginForm').addEventListener('submit', login);
+$('#adminSignOut').addEventListener('click', () => {
+  adminToken = ''; adminProducts = []; orders = []; showAdminSignedIn(false); notify('Signed out.');
+});
+$('#productForm').addEventListener('submit', saveProduct);
+document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('active', tab === button));
+  $('#adminProducts').hidden = button.dataset.tab !== 'products';
+  $('#adminOrders').hidden = button.dataset.tab !== 'orders';
+}));
+document.querySelectorAll('[data-category-link]').forEach(link =>
+  link.addEventListener('click', () => setCategory(link.dataset.categoryLink)));
+$('#searchInput').addEventListener('input',renderProducts);
+$('#sortSelect').addEventListener('change',renderProducts);
+$('#searchButton').addEventListener('click', () => { $('#shop').scrollIntoView({behavior:'smooth'}); $('#searchInput').focus({preventScroll:true}); });
+$('#menuToggle').addEventListener('click', () => $('#mainNav').classList.toggle('open'));
+$('#year').textContent = new Date().getFullYear();
+renderCategories();
+renderCart();
+loadProducts().catch(() => {
+  $('#productGrid').innerHTML = '<p class="muted">The collection is temporarily unavailable. Please try again later.</p>';
+});
