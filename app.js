@@ -80,7 +80,7 @@ function renderProducts() {
       <div class="product-image"><img src="${escapeHtml(imageFor(product))}" alt="${escapeHtml(product.name)}" loading="lazy">
       ${product.sale_price_pkr !== null ? '<span class="product-badge">Special price</span>' : ''}
       <button class="quick-add" data-add="${product.id}" ${stockFor(product) < 1 ? 'disabled' : ''}>${stockFor(product) < 1 ? 'Sold out' : variantsFor(product).length ? 'Choose colour +' : 'Add to bag +'}</button></div>
-      <div class="product-details"><span class="product-category">${escapeHtml(product.category)}</span>
+      <div class="product-details"><span class="product-category">${escapeHtml(product.category === "Men's Unstitched" ? "Men's Clothing" : product.category)}</span>
       <h3 class="product-title">${escapeHtml(product.name)}</h3>
       <div class="product-price">${money(priceFor(product))}${product.sale_price_pkr !== null ? `<span class="old-price">${money(product.price_pkr)}</span>` : ''}</div>
       <p class="muted">${stockFor(product) > 0 ? 'Available for delivery' : 'Currently sold out'}</p><button class="product-details-link" data-view="${product.id}">View details</button></div>
@@ -116,7 +116,7 @@ function showProduct(id) {
   selectedVariant = null;
   $('#detailImage').src = imageFor(product);
   $('#detailImage').alt = product.name;
-  $('#detailCategory').textContent = product.category;
+  $('#detailCategory').textContent = product.category === "Men's Unstitched" ? "Men's Clothing" : product.category;
   $('#detailName').textContent = product.name;
   $('#detailPrice').textContent = product.sale_price_pkr === null
     ? money(product.price_pkr) : `${money(product.sale_price_pkr)}  ·  Was ${money(product.price_pkr)}`;
@@ -409,10 +409,12 @@ $('#checkoutForm').addEventListener('submit', async event => {
   try {
     const fields = Object.fromEntries(new FormData(form));
     const result = await api('/api/orders',{method:'POST',body:JSON.stringify({...fields,items:cart.map(item => ({id:item.id,variant_id:item.variant_id,quantity:item.quantity}))})});
+    let orderTotal = null;
+    try { orderTotal = (await api(`/api/order/${result.public_token}`)).total_pkr; } catch { /* The order is saved; its status link can be opened later. */ }
     cart = []; renderCart(); form.reset(); closeOverlay('checkoutOverlay');
     $('#confirmationReference').textContent = orderNumber(result.order_number);
     $('#confirmationMessage').textContent = result.payment_method === 'EasyPaisa'
-      ? 'Your items are reserved. Pay the order total to EasyPaisa 0348 9695139, then send a payment receipt on WhatsApp. We will verify it before dispatch.'
+      ? `Your items are reserved. Pay ${orderTotal === null ? 'the total shown at checkout' : money(orderTotal)} to EasyPaisa 0348 9695139, then send a payment receipt on WhatsApp. We will verify it before dispatch.`
       : 'Your available items are reserved. We will arrange delivery and collect payment on delivery.';
     $('#confirmationLink').href = orderLink(result.public_token);
     $('#receiptWhatsApp').hidden = result.payment_method !== 'EasyPaisa';
