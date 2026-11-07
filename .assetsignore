@@ -5,3 +5,4 @@ public/**
 README.md
 .git/
 .assetsignore
+wrangler.jsonc

@@ -57,8 +57,9 @@
       </form>
     </div>
     <div id="adminContent" hidden>
-      <div class="admin-tabs"><button class="tab active" data-tab="products">Products</button><button class="tab" data-tab="orders">Orders <span id="orderBadge">0</span></button><button class="tab" data-tab="subscribers">News list <span id="subscriberBadge">0</span></button></div>
-      <div class="admin-view" id="adminProducts">
+      <div class="admin-tabs"><button class="tab active" data-tab="analytics">Analytics</button><button class="tab" data-tab="products">Products</button><button class="tab" data-tab="orders">Orders <span id="orderBadge">0</span></button><button class="tab" data-tab="subscribers">News list <span id="subscriberBadge">0</span></button></div>
+      <div class="admin-view" id="adminAnalytics"><div class="analytics-heading"><div><h3>Business analytics</h3><p class="muted">Delivered orders count as sales. Delivery fees are shown separately.</p></div><label>Period <select id="analyticsPeriod"><option value="30">Last 30 days</option><option value="7">Last 7 days</option><option value="all">All time</option></select></label></div><div id="analyticsMetrics" class="analytics-metrics"></div><p id="analyticsCaution" class="analytics-caution"></p><div class="analytics-columns"><section><h4>Best selling products</h4><div id="analyticsTopProducts"></div></section><section><h4>Store signals</h4><div id="analyticsSignals"></div></section></div><section id="analyticsMissingCost" class="analytics-missing" hidden><h4>Finish historical cost records</h4><p class="muted">Enter what you paid per item for older delivered orders. Future orders save the product cost automatically.</p><div id="analyticsMissingList"></div></section><section class="analytics-ai"><div><h4>AI business insights</h4><p class="muted">Generate advice from totals and product names only. Customer details are never sent to AI.</p></div><button type="button" class="button button-outline" id="generateInsights">Generate insights</button><p id="aiInsights" role="status" aria-live="polite"></p></section><p class="muted analytics-footnote">Gross profit = product revenue − product cost. Courier, advertising, returns and other expenses are not deducted.</p></div>
+      <div class="admin-view" id="adminProducts" hidden>
         <div class="admin-summary"><div><small>Products</small><b id="adminProductCount">0</b></div><div><small>Low stock snapshot</small><b id="adminLowStock">0</b></div><div><small>Contact</small><b>0348 9695139</b></div></div>
         <form id="productForm" class="admin-product-form"><h3 id="productFormTitle">Add a product</h3>
           <input name="productId" type="hidden" /><input name="imageUrl" type="hidden" />
@@ -66,6 +67,7 @@
             <label>Product name<input name="name" minlength="2" maxlength="160" required /></label>
             <label>Category<select name="category" required><option>Men's Unstitched</option><option>Women's Clothing</option><option>Shawls</option><option>Home & Accessories</option></select></label>
             <label>Regular price (before discount, PKR)<input name="price" type="number" min="1" step="1" required /></label>
+            <label>What you paid for one item (PKR)<input name="cost" type="number" min="0" step="1" required /><small>Private. Used to calculate gross profit on future orders.</small></label>
             <label>Stock (if no colour options)<input name="stock" type="number" min="0" step="1" required /></label>
             <label>Sale price (optional; customer pays less)<input name="salePrice" type="number" min="1" step="1" /></label>
             <label>Product photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>

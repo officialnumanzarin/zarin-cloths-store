@@ -222,7 +222,7 @@ function renderAdmin() {
   $('#adminSubscriberList').innerHTML = subscribers.length ? subscribers.map(person => `<div class="admin-item"><div><h4>${escapeHtml(person.email)}</h4><p>Joined ${new Date(person.consented_at).toLocaleDateString('en-PK')}</p></div></div>`).join('') : '<p class="muted">No one has joined the news list yet.</p>';
   $('#adminProductList').innerHTML = adminProducts.map(product => `
     <div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt="">
-    <div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}</p></div>
+    <div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Cost: ${product.cost_pkr == null ? 'Add cost' : money(product.cost_pkr)} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}</p></div>
     <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button><button data-manage-colors="${product.id}">Colours</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
   $('#adminOrderList').innerHTML = orders.length ? orders.map(order => `
     <div class="order-card" data-order-card="${order.id}"><h4>${orderNumber(order.order_number)} · ${escapeHtml(order.customer_name)} · ${money(order.total_pkr)}</h4>
@@ -236,6 +236,57 @@ function renderAdmin() {
     <div class="order-actions"><a href="${escapeHtml(orderLink(order.public_token))}" target="_blank" rel="noopener noreferrer">Customer order link</a><a href="${escapeHtml(whatsAppLink(`92${order.phone.slice(1)}`, `Hello ${order.customer_name}, your Zarin Cloths order ${orderNumber(order.order_number)} is ${order.status.toLowerCase()}. View your order: ${orderLink(order.public_token)}${order.tracking_url ? `\nCourier tracking: ${order.tracking_url}` : ''}`))}" target="_blank" rel="noopener noreferrer">Message customer on WhatsApp</a></div>
     ${order.payment_method === 'EasyPaisa' && order.status === 'Awaiting payment' ? '<p class="muted">Check the EasyPaisa payment in your account before changing this order to Confirmed.</p>' : ''}</div>`).join('') :
     '<div class="empty-state">Order requests will appear here.</div>';
+  renderAnalytics();
+}
+function analyticsData() {
+  const period = $('#analyticsPeriod').value;
+  const cutoff = period === 'all' ? 0 : Date.now() - Number(period) * 24 * 60 * 60 * 1000;
+  const recent = orders.filter(order => new Date(order.created_at).getTime() >= cutoff);
+  const delivered = recent.filter(order => order.status === 'Delivered');
+  const open = recent.filter(order => !['Delivered','Cancelled'].includes(order.status));
+  const lines = delivered.flatMap(order => (order.order_items || []).map(item => ({ order, item })));
+  const revenue = lines.reduce((sum, {item}) => sum + item.unit_price_pkr * item.quantity, 0);
+  const knownCogs = lines.reduce((sum, {item}) => sum + (item.unit_cost_pkr ?? 0) * item.quantity, 0);
+  const missing = lines.filter(({item}) => item.unit_cost_pkr == null);
+  const byProduct = new Map();
+  for (const {item} of lines) {
+    const entry = byProduct.get(item.product_name) || { name:item.product_name, units:0, revenue_pkr:0 };
+    entry.units += item.quantity;
+    entry.revenue_pkr += item.unit_price_pkr * item.quantity;
+    byProduct.set(item.product_name, entry);
+  }
+  const topProducts = [...byProduct.values()].sort((a,b) => b.units - a.units || b.revenue_pkr - a.revenue_pkr).slice(0, 5);
+  const lowStock = adminProducts.filter(product => product.published && stockFor(product) <= 5);
+  return { delivered, open, revenue, knownCogs, missing, topProducts, lowStock,
+    deliveryFees:delivered.reduce((sum, order) => sum + order.delivery_pkr, 0),
+    openValue:open.reduce((sum, order) => sum + order.subtotal_pkr, 0) };
+}
+function renderAnalytics() {
+  const data = analyticsData();
+  const profit = data.missing.length ? null : data.revenue - data.knownCogs;
+  const margin = profit === null || !data.revenue ? null : Math.round(profit / data.revenue * 100);
+  const metric = (label, value, note='') => `<div><small>${label}</small><b>${value}</b>${note ? `<span>${note}</span>` : ''}</div>`;
+  $('#analyticsMetrics').innerHTML = [
+    metric('Delivered orders', data.delivered.length),
+    metric('Product revenue', money(data.revenue)),
+    metric('Recorded product cost', money(data.knownCogs)),
+    metric('Gross profit', profit === null ? 'Add costs' : money(profit), profit === null ? 'Incomplete' : ''),
+    metric('Gross margin', margin === null ? '—' : `${margin}%`),
+    metric('Delivery fees collected', money(data.deliveryFees), 'Courier cost not deducted'),
+    metric('Open orders', data.open.length, `${money(data.openValue)} product value`)
+  ].join('');
+  $('#analyticsCaution').textContent = data.missing.length ? `${data.missing.length} sold item${data.missing.length === 1 ? '' : 's'} need a historical cost before gross profit can be shown accurately.` : '';
+  const maxUnits = data.topProducts[0]?.units || 1;
+  $('#analyticsTopProducts').innerHTML = data.topProducts.length ? data.topProducts.map(product => `<div class="analytics-product"><div><strong>${escapeHtml(product.name)}</strong><span>${product.units} sold · ${money(product.revenue_pkr)}</span></div><div class="analytics-bar"><span style="width:${Math.round(product.units / maxUnits * 100)}%"></span></div></div>`).join('') : '<p class="muted">Delivered products will appear here.</p>';
+  const signals = [];
+  if (data.missing.length) signals.push('Add the missing historical purchase costs to see accurate gross profit.');
+  if (data.lowStock.length) signals.push(`${data.lowStock.length} visible product${data.lowStock.length === 1 ? ' has' : 's have'} five or fewer items in stock.`);
+  if (data.open.length) signals.push(`${data.open.length} order${data.open.length === 1 ? ' is' : 's are'} still in progress.`);
+  if (data.topProducts.length) signals.push(`${data.topProducts[0].name} has the most delivered units in this period.`);
+  if (!signals.length) signals.push('Store signals will appear as sales and stock data grow.');
+  $('#analyticsSignals').innerHTML = `<ul>${signals.map(signal => `<li>${escapeHtml(signal)}</li>`).join('')}</ul>`;
+  $('#analyticsMissingCost').hidden = !data.missing.length;
+  $('#analyticsMissingList').innerHTML = data.missing.map(({order,item}) => `<div class="analytics-cost-row"><span>${escapeHtml(orderNumber(order.order_number))} · ${escapeHtml(item.product_name)} · ${item.quantity} sold</span><label>Cost per item (PKR)<input type="number" min="0" step="1" data-historical-cost="${item.id}" /></label><button type="button" class="button button-dark" data-save-cost="${item.id}">Save cost</button></div>`).join('');
 }
 async function login(event) {
   event.preventDefault();
@@ -262,9 +313,11 @@ async function saveProduct(event) {
   button.disabled = true;
   try {
     const regularPrice = Number(form.elements.price.value);
+    const cost = Number(form.elements.cost.value);
     const salePrice = form.elements.salePrice.value.trim() ? Number(form.elements.salePrice.value) : null;
     const stock = Number(form.elements.stock.value);
     if (!Number.isSafeInteger(regularPrice) || regularPrice <= 0) throw new Error('Enter a whole regular price above zero.');
+    if (!form.elements.cost.value.trim() || !Number.isSafeInteger(cost) || cost < 0) throw new Error('Enter what you paid for one item in whole PKR, zero or more.');
     if (!Number.isSafeInteger(stock) || stock < 0) throw new Error('Enter a whole stock quantity, zero or more.');
     if (salePrice !== null && (!Number.isSafeInteger(salePrice) || salePrice <= 0 || salePrice >= regularPrice)) throw new Error('Sale price must be a whole amount below the regular price, or blank.');
     let image_url = form.elements.imageUrl.value.trim() || null;
@@ -275,7 +328,7 @@ async function saveProduct(event) {
     }
     const product = {
       name:form.elements.name.value.trim(), brand:form.elements.brand.value.trim(), category:form.elements.category.value,
-      description:form.elements.description.value.trim(), price_pkr:regularPrice,
+      description:form.elements.description.value.trim(), price_pkr:regularPrice, cost_pkr:cost,
       sale_price_pkr:salePrice,
       stock, image_url, published:form.elements.published.checked
     };
@@ -372,7 +425,7 @@ document.addEventListener('click', async event => {
     const product = adminProducts.find(row => row.id === target.dataset.edit);
     const form = $('#productForm');
     for (const [key,value] of Object.entries({
-      productId:product.id,name:product.name,brand:product.brand || '',category:product.category,price:product.price_pkr,
+      productId:product.id,name:product.name,brand:product.brand || '',category:product.category,price:product.price_pkr,cost:product.cost_pkr ?? '',
       stock:product.stock,salePrice:product.sale_price_pkr ?? '',description:product.description,
       imageUrl:product.image_url ?? ''
     })) form.elements[key].value = value;
@@ -505,6 +558,36 @@ $('#exportSubscribers').addEventListener('click', () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 });
+$('#analyticsPeriod').addEventListener('change', () => { renderAnalytics(); $('#aiInsights').textContent = ''; });
+$('#analyticsMissingList').addEventListener('click', async event => {
+  const button = event.target.closest('[data-save-cost]');
+  if (!button) return;
+  const input = button.closest('.analytics-cost-row').querySelector('[data-historical-cost]');
+  const cost = Number(input.value);
+  if (!input.value.trim() || !Number.isSafeInteger(cost) || cost < 0) return notify('Enter a whole cost amount, zero or more.');
+  button.disabled = true;
+  try {
+    await api(`/api/admin/order-items/${button.dataset.saveCost}/cost`, {method:'PATCH',body:JSON.stringify({unit_cost_pkr:cost})});
+    await loadAdmin();
+    notify('Historical product cost saved.');
+  } catch (error) { notify(error.message); button.disabled = false; }
+});
+$('#generateInsights').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  const output = $('#aiInsights');
+  const data = analyticsData();
+  button.disabled = true;
+  output.textContent = 'Generating insights…';
+  try {
+    const summary = {
+      delivered_orders:data.delivered.length, revenue_pkr:data.revenue, known_cogs_pkr:data.knownCogs,
+      missing_cost_lines:data.missing.length, open_orders:data.open.length, open_value_pkr:data.openValue,
+      low_stock_products:data.lowStock.length, top_products:data.topProducts
+    };
+    const result = await api('/api/admin/ai-insights', {method:'POST',body:JSON.stringify(summary)});
+    output.textContent = result.advice;
+  } catch (error) { output.textContent = error.message; } finally { button.disabled = false; }
+});
 $('#productForm').addEventListener('submit', saveProduct);
 $('#variantForm').addEventListener('submit', saveVariant);
 document.querySelectorAll('.tab').forEach(button => button.addEventListener('click', () => {
@@ -512,6 +595,7 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
   $('#adminProducts').hidden = button.dataset.tab !== 'products';
   $('#adminOrders').hidden = button.dataset.tab !== 'orders';
   $('#adminSubscribers').hidden = button.dataset.tab !== 'subscribers';
+  $('#adminAnalytics').hidden = button.dataset.tab !== 'analytics';
 }));
 document.querySelectorAll('[data-category-link]').forEach(link =>
   link.addEventListener('click', () => setCategory(link.dataset.categoryLink)));

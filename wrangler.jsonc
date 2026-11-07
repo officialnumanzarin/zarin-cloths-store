@@ -1,0 +1,12 @@
+{
+  "name": "zarin-cloths-store",
+  "main": "backend/worker.js",
+  "compatibility_date": "2026-11-07",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS"
+  },
+  "ai": {
+    "binding": "AI"
+  }
+}
