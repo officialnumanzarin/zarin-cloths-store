@@ -48,7 +48,13 @@ function validateProduct(input, env) {
     published: input.published === true,
     updated_at: new Date().toISOString()
   };
-  if (p.name.length < 2 || p.name.length > 160 || p.brand.length > 80 || !allowedCategories.has(p.category) || p.description.length > 3000 || !Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0 || !Number.isSafeInteger(p.stock) || p.stock < 0 || (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr))) throw new Error('Invalid product details');
+  if (p.name.length < 2 || p.name.length > 160) throw new Error('Invalid product name: use 2 to 160 characters.');
+  if (p.brand.length > 80) throw new Error('Invalid brand: use 80 characters or fewer.');
+  if (!allowedCategories.has(p.category)) throw new Error('Invalid category: choose one of the four product categories.');
+  if (p.description.length > 3000) throw new Error('Invalid description: use 3,000 characters or fewer.');
+  if (!Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0) throw new Error('Invalid regular price: enter a whole PKR amount above zero.');
+  if (!Number.isSafeInteger(p.stock) || p.stock < 0) throw new Error('Invalid stock: enter a whole number of items, zero or more.');
+  if (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr)) throw new Error('Invalid sale price: enter a whole PKR amount below the regular price, or leave it blank.');
   if (p.image_url && (!p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || p.image_url.length > 1000)) throw new Error('Invalid product image');
   return p;
 }
