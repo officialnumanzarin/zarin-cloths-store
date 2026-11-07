@@ -34,6 +34,7 @@ async function requireAdmin(request, env) {
 function validateProduct(input, env) {
   const p = {
     name: String(input.name || '').trim(),
+    brand: String(input.brand || '').trim(),
     category: String(input.category || ''),
     description: String(input.description || '').trim(),
     price_pkr: Number(input.price_pkr),
@@ -43,17 +44,27 @@ function validateProduct(input, env) {
     published: input.published === true,
     updated_at: new Date().toISOString()
   };
-  if (p.name.length < 2 || p.name.length > 160 || !allowedCategories.has(p.category) || p.description.length > 3000 || !Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0 || !Number.isSafeInteger(p.stock) || p.stock < 0 || (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr))) throw new Error('Invalid product details');
+  if (p.name.length < 2 || p.name.length > 160 || p.brand.length > 80 || !allowedCategories.has(p.category) || p.description.length > 3000 || !Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0 || !Number.isSafeInteger(p.stock) || p.stock < 0 || (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr))) throw new Error('Invalid product details');
   if (p.image_url && (!(
     p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) ||
     p.image_url.startsWith('https://cdn.shopify.com/')
   ) || p.image_url.length > 1000)) throw new Error('Invalid product image');
   return p;
 }
+function validateVariant(input, env) {
+  const variant = {
+    product_id: String(input.product_id || ''), color_name: String(input.color_name || '').trim(),
+    stock: Number(input.stock), image_url: input.image_url ? String(input.image_url) : null,
+    active: input.active === true
+  };
+  if (!/^[0-9a-f-]{36}$/i.test(variant.product_id) || !variant.color_name || variant.color_name.length > 80 || !Number.isSafeInteger(variant.stock) || variant.stock < 0) throw new Error('Invalid colour details');
+  if (variant.image_url && (!(variant.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || variant.image_url.startsWith('https://cdn.shopify.com/')) || variant.image_url.length > 1000)) throw new Error('Invalid colour image');
+  return variant;
+}
 
 const safeError = error => {
   const msg = String(error?.message || 'Request failed');
-  return /Invalid|unavailable|Too many/.test(msg) ? msg : 'The request could not be completed.';
+  return /Invalid|unavailable|Too many|Choose a colour|Verify payment|Cancelled orders/.test(msg) ? msg : 'The request could not be completed.';
 };
 
 export default {
@@ -66,21 +77,26 @@ export default {
         return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
       }
       if (url.pathname === '/api/products' && request.method === 'GET') {
-        const data = await supabase(env, '/rest/v1/products?select=id,name,category,description,price_pkr,sale_price_pkr,stock,image_url&published=eq.true&order=created_at.desc', { headers: noStore });
+        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,product_variants(id,color_name,stock,image_url,active)&published=eq.true&order=created_at.desc', { headers: noStore });
         return json(data);
+      }
+      const publicOrderMatch = url.pathname.match(/^\/api\/order\/([0-9a-f-]{36})$/i);
+      if (publicOrderMatch && request.method === 'GET') {
+        const rows = await supabase(env, `/rest/v1/orders?public_token=eq.${publicOrderMatch[1]}&select=order_number,status,payment_method,payment_status,total_pkr,tracking_url,courier_name,order_items(product_name,variant_name,quantity,unit_price_pkr)&limit=1`, { headers: noStore });
+        return rows?.length ? json(rows[0]) : json({ error: 'Order not found' }, 404);
       }
       if (url.pathname === '/api/orders' && request.method === 'POST') {
         if (env.CHECKOUT_ENABLED !== 'true') return json({ error: 'Checkout is not open yet.' }, 503);
         if (Number(request.headers.get('content-length') || 0) > 12000) return json({ error: 'Invalid cart' }, 413);
         const input = await request.json();
         if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20) return json({ error: 'Invalid cart' }, 400);
-        const rows = input.items.map(i => ({ id: String(i.id), quantity: Number(i.quantity) }));
-        const result = await supabase(env, '/rest/v1/rpc/place_cod_order', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ p_name: input.name, p_phone: input.phone, p_address: input.address, p_city: input.city, p_region: input.region, p_note: input.note || '', p_items: rows }) });
-        return json({ order_id: result }, 201);
+        const rows = input.items.map(i => ({ id: String(i.id), variant_id: i.variant_id || null, quantity: Number(i.quantity) }));
+        const result = await supabase(env, '/rest/v1/rpc/place_store_order', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ p_name: input.name, p_phone: input.phone, p_email: input.email, p_address: input.address, p_city: input.city, p_region: input.region, p_note: input.note || '', p_payment_method: input.payment_method, p_items: rows }) });
+        return json(result, 201);
       }
       if (url.pathname.startsWith('/api/admin/')) {
         if (!await requireAdmin(request, env)) return json({ error: 'Admin sign-in required.' }, 401);
-        if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*&order=created_at.desc'));
+        if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*,product_variants(*)&order=created_at.desc'));
         if (url.pathname === '/api/admin/orders' && request.method === 'GET') return json(await supabase(env, '/rest/v1/orders?select=*,order_items(*)&order=created_at.desc'));
         if (url.pathname === '/api/admin/images' && request.method === 'POST') {
           const file = (await request.formData()).get('image');
@@ -96,6 +112,17 @@ export default {
           const data = await supabase(env, '/rest/v1/products?select=*', { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify(product) });
           return json(data?.[0], 201);
         }
+        if (url.pathname === '/api/admin/variants' && request.method === 'POST') {
+          const variant = validateVariant(await request.json(), env);
+          const data = await supabase(env, '/rest/v1/product_variants?select=*', { method:'POST', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify(variant) });
+          return json(data?.[0], 201);
+        }
+        const variantMatch = url.pathname.match(/^\/api\/admin\/variants\/([0-9a-f-]{36})$/i);
+        if (variantMatch && request.method === 'PATCH') {
+          const variant = validateVariant(await request.json(), env);
+          const data = await supabase(env, `/rest/v1/product_variants?id=eq.${variantMatch[1]}&product_id=eq.${variant.product_id}&select=*`, { method:'PATCH', headers:{ 'content-type':'application/json', prefer:'return=representation' }, body:JSON.stringify(variant) });
+          return data?.length ? json(data[0]) : json({ error:'Colour not found' }, 404);
+        }
         const productMatch = url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
         if (productMatch && request.method === 'PATCH') {
           const input = await request.json();
@@ -105,15 +132,14 @@ export default {
         }
         const orderMatch = url.pathname.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})$/i);
         if (orderMatch && request.method === 'PATCH') {
-          const { status } = await request.json();
-          if (!['Pending stock confirmation','Confirmed','Packed','Dispatched','Delivered','Cancelled'].includes(status)) return json({ error: 'Invalid order status' }, 400);
-          const data = await supabase(env, `/rest/v1/orders?id=eq.${orderMatch[1]}&select=id,status`, { method: 'PATCH', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify({ status }) });
-          return data?.length ? json(data[0]) : json({ error: 'Order not found' }, 404);
+          const { status, tracking_url, courier_name } = await request.json();
+          if (!['Pending stock confirmation','Awaiting payment','Confirmed','Packed','Dispatched','Delivered','Cancelled'].includes(status)) return json({ error: 'Invalid order status' }, 400);
+          return json(await supabase(env, '/rest/v1/rpc/update_store_order', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ p_order_id:orderMatch[1], p_status:status, p_tracking_url:tracking_url || '', p_courier_name:courier_name || '' }) }));
         }
       }
       return json({ error: 'Not found' }, 404);
     } catch (error) {
-      return json({ error: safeError(error) }, /Invalid|unavailable|Too many/.test(String(error.message)) ? 400 : 500);
+      return json({ error: safeError(error) }, /Invalid|unavailable|Too many|Choose a colour|Verify payment|Cancelled orders/.test(String(error.message)) ? 400 : 500);
     }
   }
 };
