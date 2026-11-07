@@ -106,7 +106,7 @@ export default {
         const orderMatch = url.pathname.match(/^\/api\/admin\/orders\/([0-9a-f-]{36})$/i);
         if (orderMatch && request.method === 'PATCH') {
           const { status } = await request.json();
-          if (!['New','Confirmed','Packed','Dispatched','Delivered','Cancelled'].includes(status)) return json({ error: 'Invalid order status' }, 400);
+          if (!['Pending stock confirmation','Confirmed','Packed','Dispatched','Delivered','Cancelled'].includes(status)) return json({ error: 'Invalid order status' }, 400);
           const data = await supabase(env, `/rest/v1/orders?id=eq.${orderMatch[1]}&select=id,status`, { method: 'PATCH', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify({ status }) });
           return data?.length ? json(data[0]) : json({ error: 'Order not found' }, 404);
         }
