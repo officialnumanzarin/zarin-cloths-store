@@ -8,7 +8,7 @@ create extension if not exists pgcrypto with schema extensions;
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 2 and 160),
-  category text not null check (category in ('Men''s Unstitched','Women''s Clothing','Shawls','Home & Accessories','On Sale')),
+  category text not null check (category in ('Men''s Unstitched','Women''s Clothing','Shawls','Home & Accessories')),
   description text not null default '',
   price_pkr integer not null check (price_pkr > 0),
   sale_price_pkr integer check (sale_price_pkr is null or (sale_price_pkr > 0 and sale_price_pkr < price_pkr)),
@@ -32,7 +32,7 @@ create table if not exists public.orders (
   subtotal_pkr integer not null check (subtotal_pkr >= 0),
   delivery_pkr integer not null check (delivery_pkr >= 0),
   total_pkr integer not null check (total_pkr >= 0),
-  status text not null default 'New' check (status in ('New','Confirmed','Packed','Dispatched','Delivered','Cancelled')),
+  status text not null default 'Pending stock confirmation' check (status in ('Pending stock confirmation','Confirmed','Packed','Dispatched','Delivered','Cancelled')),
   created_at timestamptz not null default now()
 );
 
@@ -57,8 +57,8 @@ revoke all on public.products, public.orders, public.order_items from anon, auth
 grant select, insert, update, delete on public.products, public.orders, public.order_items to service_role;
 grant usage, select on sequence public.order_items_id_seq to service_role;
 
--- Called only by the store server with a service-role secret. The function locks
--- stock rows and computes every price and delivery charge in the database.
+-- Called only by the store server with a service-role secret. Every order is a
+-- request pending the owner's check against the shared Shopify inventory.
 create or replace function public.place_cod_order(
   p_name text, p_phone text, p_address text, p_city text,
   p_region text, p_note text, p_items jsonb
@@ -78,7 +78,7 @@ declare
   v_price integer;
 begin
   if length(btrim(coalesce(p_name,''))) not between 2 and 120
-     or length(btrim(coalesce(p_phone,''))) not between 10 and 16
+     or p_phone !~ '^03[0-9]{9}$'
      or length(btrim(coalesce(p_address,''))) not between 5 and 300
      or length(btrim(coalesce(p_city,''))) not between 2 and 100
      or p_region not in ('Punjab','Sindh','Khyber Pakhtunkhwa','Balochistan','Islamabad Capital Territory','Gilgit-Baltistan','Azad Jammu & Kashmir')
@@ -97,8 +97,8 @@ begin
     v_count := v_count + v_qty;
     if v_count > 50 then raise exception 'Too many items'; end if;
     select * into v_product from public.products
-      where id = (v_item->>'id')::uuid and published = true for update;
-    if not found or v_product.stock < v_qty then raise exception 'Item unavailable'; end if;
+      where id = (v_item->>'id')::uuid and published = true for share;
+    if not found then raise exception 'Item unavailable'; end if;
     v_price := coalesce(v_product.sale_price_pkr, v_product.price_pkr);
     v_subtotal := v_subtotal + v_price * v_qty;
   end loop;
@@ -110,7 +110,6 @@ begin
     v_qty := (v_item->>'quantity')::integer;
     select * into v_product from public.products where id = (v_item->>'id')::uuid;
     v_price := coalesce(v_product.sale_price_pkr, v_product.price_pkr);
-    update public.products set stock = stock - v_qty, updated_at = now() where id = v_product.id;
     insert into public.order_items (order_id,product_id,product_name,unit_price_pkr,quantity)
       values (v_order_id,v_product.id,v_product.name,v_price,v_qty);
   end loop;

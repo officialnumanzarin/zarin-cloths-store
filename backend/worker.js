@@ -3,7 +3,7 @@
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 });
-const allowedCategories = new Set(["Men's Unstitched", "Women's Clothing", 'Shawls', 'Home & Accessories', 'On Sale']);
+const allowedCategories = new Set(["Men's Unstitched", "Women's Clothing", 'Shawls', 'Home & Accessories']);
 const noStore = { 'cache-control': 'no-store' };
 
 async function supabase(env, path, options = {}) {
@@ -45,7 +45,10 @@ function validateProduct(input, env) {
     updated_at: new Date().toISOString()
   };
   if (p.name.length < 2 || p.name.length > 160 || !allowedCategories.has(p.category) || p.description.length > 3000 || !Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0 || !Number.isSafeInteger(p.stock) || p.stock < 0 || (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr))) throw new Error('Invalid product details');
-  if (p.image_url && (!p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || p.image_url.length > 700)) throw new Error('Invalid product image');
+  if (p.image_url && (!(
+    p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) ||
+    p.image_url.startsWith('https://cdn.shopify.com/')
+  ) || p.image_url.length > 1000)) throw new Error('Invalid product image');
   return p;
 }
 
@@ -60,12 +63,16 @@ export default {
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
     if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) return json({ error: 'Store setup is incomplete.' }, 503);
     try {
+      if (url.pathname === '/api/config' && request.method === 'GET') {
+        return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
+      }
       if (url.pathname === '/api/products' && request.method === 'GET') {
         const data = await supabase(env, '/rest/v1/products?select=id,name,category,description,price_pkr,sale_price_pkr,stock,image_url&published=eq.true&order=created_at.desc', { headers: noStore });
         return json(data);
       }
       if (url.pathname === '/api/orders' && request.method === 'POST') {
         if (env.CHECKOUT_ENABLED !== 'true') return json({ error: 'Checkout is not open yet.' }, 503);
+        if (Number(request.headers.get('content-length') || 0) > 12000) return json({ error: 'Invalid cart' }, 413);
         const input = await request.json();
         if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20) return json({ error: 'Invalid cart' }, 400);
         const rows = input.items.map(i => ({ id: String(i.id), quantity: Number(i.quantity) }));
