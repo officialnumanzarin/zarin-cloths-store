@@ -230,6 +230,12 @@ async function saveProduct(event) {
   const button = form.querySelector('button[type="submit"]');
   button.disabled = true;
   try {
+    const regularPrice = Number(form.elements.price.value);
+    const salePrice = form.elements.salePrice.value.trim() ? Number(form.elements.salePrice.value) : null;
+    const stock = Number(form.elements.stock.value);
+    if (!Number.isSafeInteger(regularPrice) || regularPrice <= 0) throw new Error('Enter a whole regular price above zero.');
+    if (!Number.isSafeInteger(stock) || stock < 0) throw new Error('Enter a whole stock quantity, zero or more.');
+    if (salePrice !== null && (!Number.isSafeInteger(salePrice) || salePrice <= 0 || salePrice >= regularPrice)) throw new Error('Sale price must be a whole amount below the regular price, or blank.');
     let image_url = form.elements.imageUrl.value.trim() || null;
     const file = form.elements.image.files[0];
     if (file) {
@@ -238,9 +244,9 @@ async function saveProduct(event) {
     }
     const product = {
       name:form.elements.name.value.trim(), brand:form.elements.brand.value.trim(), category:form.elements.category.value,
-      description:form.elements.description.value.trim(), price_pkr:Number(form.elements.price.value),
-      sale_price_pkr:form.elements.salePrice.value ? Number(form.elements.salePrice.value) : null,
-      stock:Number(form.elements.stock.value), image_url, published:form.elements.published.checked
+      description:form.elements.description.value.trim(), price_pkr:regularPrice,
+      sale_price_pkr:salePrice,
+      stock, image_url, published:form.elements.published.checked
     };
     const id = form.elements.productId.value;
     await api(id ? `/api/admin/products/${id}` : '/api/admin/products', {

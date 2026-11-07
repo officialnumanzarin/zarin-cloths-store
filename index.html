@@ -62,14 +62,14 @@
         <form id="productForm" class="admin-product-form"><h3 id="productFormTitle">Add a product</h3>
           <input name="productId" type="hidden" /><input name="imageUrl" type="hidden" />
           <div class="admin-form-grid">
-            <label>Product name<input name="name" required /></label>
+            <label>Product name<input name="name" minlength="2" maxlength="160" required /></label>
             <label>Category<select name="category" required><option>Men's Unstitched</option><option>Women's Clothing</option><option>Shawls</option><option>Home & Accessories</option></select></label>
-            <label>Regular price (PKR)<input name="price" type="number" min="1" required /></label>
-            <label>Stock (if no colour options)<input name="stock" type="number" min="0" required /></label>
-            <label>Sale price (optional)<input name="salePrice" type="number" min="1" /></label>
+            <label>Regular price (before discount, PKR)<input name="price" type="number" min="1" step="1" required /></label>
+            <label>Stock (if no colour options)<input name="stock" type="number" min="0" step="1" required /></label>
+            <label>Sale price (optional; customer pays less)<input name="salePrice" type="number" min="1" step="1" /></label>
             <label>Product photo<input name="image" type="file" accept="image/jpeg,image/png,image/webp" /></label>
             <label>Brand or clothing type<input name="brand" maxlength="80" placeholder="For example, J." /></label>
-            <label class="full-width">Description<textarea name="description" rows="3"></textarea></label>
+            <label class="full-width">Description<textarea name="description" rows="3" maxlength="3000"></textarea></label>
             <label class="full-width">Visible to shoppers <input name="published" type="checkbox" /></label>
             <button type="submit" class="button button-dark">Save product</button>
           </div>
