@@ -110,4 +110,5 @@
 .arrange-move{display:flex;gap:3px}
 .arrange-move button{width:30px;height:30px;border:1px solid var(--line);background:white;color:var(--green);font-size:16px}
 .arrange-products .button:disabled{opacity:.5;cursor:not-allowed;transform:none}
+.admin-item-actions{flex-wrap:wrap;justify-content:flex-end}
 @media(max-width:680px){.arrange-heading{display:block}.arrange-heading label{margin-top:12px}.arrange-item{grid-template-columns:28px 39px 1fr auto;gap:6px}.arrange-item img{width:39px;height:44px}.arrange-move button{width:25px;height:28px}}
