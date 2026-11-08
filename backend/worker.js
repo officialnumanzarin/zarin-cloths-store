@@ -46,6 +46,7 @@ function validateProduct(input, env) {
     sale_price_pkr: input.sale_price_pkr == null || input.sale_price_pkr === '' ? null : Number(input.sale_price_pkr),
     stock: Number(input.stock),
     image_url: input.image_url ? String(input.image_url) : null,
+    gallery_urls: input.gallery_urls === undefined ? (input.image_url ? [String(input.image_url)] : []) : input.gallery_urls,
     published: input.published === true,
     updated_at: new Date().toISOString()
   };
@@ -57,7 +58,9 @@ function validateProduct(input, env) {
   if (!Number.isSafeInteger(p.cost_pkr) || p.cost_pkr < 0 || input.cost_pkr === null || input.cost_pkr === '') throw new Error('Invalid product cost: enter what you paid for one item in whole PKR, zero or more.');
   if (!Number.isSafeInteger(p.stock) || p.stock < 0) throw new Error('Invalid stock: enter a whole number of items, zero or more.');
   if (p.sale_price_pkr !== null && (!Number.isSafeInteger(p.sale_price_pkr) || p.sale_price_pkr <= 0 || p.sale_price_pkr >= p.price_pkr)) throw new Error('Invalid sale price: enter a whole PKR amount below the regular price, or leave it blank.');
-  if (p.image_url && (!p.image_url.startsWith(`${env.SUPABASE_URL}/storage/v1/object/public/product-images/`) || p.image_url.length > 1000)) throw new Error('Invalid product image');
+  const imagePrefix = `${env.SUPABASE_URL}/storage/v1/object/public/product-images/`;
+  if (!Array.isArray(p.gallery_urls) || p.gallery_urls.length > 12 || p.gallery_urls.some(url => typeof url !== 'string' || !url.startsWith(imagePrefix) || url.length > 1000) || new Set(p.gallery_urls).size !== p.gallery_urls.length) throw new Error('Invalid product photos: keep up to 12 uploaded images.');
+  p.image_url = p.gallery_urls[0] || null;
   return p;
 }
 function validateVariant(input, env) {
@@ -90,7 +93,7 @@ export default {
         return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
       }
       if (url.pathname === '/api/products' && request.method === 'GET') {
-        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore });
+        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,gallery_urls,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore });
         return json(data);
       }
       if (url.pathname === '/api/newsletter' && request.method === 'POST') {

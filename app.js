@@ -9,6 +9,7 @@ const $ = selector => document.querySelector(selector);
 const money = value => `Rs ${Number(value || 0).toLocaleString('en-PK')}`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const imageFor = product => product.image_url || CATEGORY_IMAGES[product.category] || CATEGORY_IMAGES.Shawls;
+const galleryFor = product => product.gallery_urls?.length ? product.gallery_urls : (product.image_url ? [product.image_url] : []);
 const priceFor = product => product.sale_price_pkr ?? product.price_pkr;
 let products = [];
 let adminProducts = [];
@@ -19,6 +20,8 @@ let cart = [];
 let category = '';
 let brand = '';
 let selectedVariant = null;
+let selectedGalleryIndex = 0;
+let editingGalleryUrls = [];
 let adminToken = '';
 let invitationToken = '';
 let authConfig = null;
@@ -116,9 +119,11 @@ function showProduct(id) {
   const product = products.find(item => item.id === id);
   if (!product) return;
   selectedVariant = null;
+  selectedGalleryIndex = 0;
   $('#detailMedia').dataset.product = product.id;
   $('#detailImage').src = imageFor(product);
   $('#detailImage').alt = product.name;
+  renderDetailGallery(product);
   $('#detailCategory').textContent = product.category === "Men's Unstitched" ? "Men's Clothing" : product.category;
   $('#detailName').textContent = product.name;
   $('#detailPrice').textContent = product.sale_price_pkr === null
@@ -131,18 +136,42 @@ function showProduct(id) {
   const variants = variantsFor(product);
   $('#detailColors').hidden = !variants.length;
   $('#detailColors').innerHTML = variants.length ? `<strong>Choose a colour</strong><div>${variants.map(variant => `<button type="button" data-select-color="${variant.id}" data-product="${product.id}">${variant.image_url ? `<img src="${escapeHtml(variant.image_url)}" alt="">` : ''}<span>${escapeHtml(variant.color_name)}${variant.stock < 1 ? ' · Sold out' : ''}</span></button>`).join('')}</div>` : '';
-  $('#detailPrevColor').hidden = variants.length < 2;
-  $('#detailNextColor').hidden = variants.length < 2;
-  $('#detailColorPosition').hidden = variants.length < 2;
-  $('#detailColorPosition').textContent = variants.length > 1 ? `Swipe to view ${variants.length} colours` : '';
+  const mediaCount = variants.length || galleryFor(product).length;
+  $('#detailPrevColor').hidden = mediaCount < 2;
+  $('#detailNextColor').hidden = mediaCount < 2;
+  $('#detailColorPosition').hidden = mediaCount < 2;
+  $('#detailColorPosition').textContent = variants.length > 1 ? `Swipe to view ${variants.length} colours` : mediaCount > 1 ? `1 of ${mediaCount} photos` : '';
   $('#detailAvailability').textContent = stockFor(product) > 0 ? (variants.length ? 'Select an available colour to order.' : 'Available for delivery.') : 'Currently sold out.';
   $('#detailAdd').disabled = stockFor(product) < 1;
   $('#detailBuy').disabled = stockFor(product) < 1;
   openOverlay('productOverlay');
 }
+function renderDetailGallery(product) {
+  const gallery = galleryFor(product);
+  $('#detailGallery').hidden = gallery.length < 2;
+  $('#detailGallery').innerHTML = gallery.map((url, index) => `<button type="button" data-gallery-photo="${index}" data-product="${product.id}" class="${!selectedVariant && selectedGalleryIndex === index ? 'active' : ''}" aria-label="View photo ${index + 1}"><img src="${escapeHtml(url)}" alt=""></button>`).join('');
+}
+function selectGalleryPhoto(product, index) {
+  const gallery = galleryFor(product);
+  if (!gallery[index]) return;
+  selectedVariant = null;
+  selectedGalleryIndex = index;
+  $('#detailImage').src = gallery[index];
+  $('#detailImage').alt = `${product.name}, photo ${index + 1}`;
+  delete $('#detailAdd').dataset.variant;
+  delete $('#detailBuy').dataset.variant;
+  $('#detailAdd').disabled = stockFor(product) < 1;
+  $('#detailBuy').disabled = stockFor(product) < 1;
+  $('#detailAvailability').textContent = stockFor(product) > 0 ? (variantsFor(product).length ? 'Select an available colour to order.' : 'Available for delivery.') : 'Currently sold out.';
+  if (!variantsFor(product).length) $('#detailColorPosition').textContent = `${index + 1} of ${gallery.length} photos`;
+  else $('#detailColorPosition').textContent = `Swipe to view ${variantsFor(product).length} colours`;
+  document.querySelectorAll('[data-select-color]').forEach(button => button.classList.remove('active'));
+  renderDetailGallery(product);
+}
 function selectColor(product, variant) {
   if (!product || !variant) return;
   selectedVariant = variant;
+  renderDetailGallery(product);
   $('#detailImage').src = variant.image_url || imageFor(product);
   $('#detailImage').alt = `${product.name} in ${variant.color_name}`;
   $('#detailAdd').dataset.variant = variant.id;
@@ -158,10 +187,21 @@ function selectColor(product, variant) {
 function cycleColor(direction) {
   const product = products.find(item => item.id === $('#detailMedia').dataset.product);
   const variants = product ? variantsFor(product) : [];
+  if (!product) return;
+  if (!variants.length) {
+    const gallery = galleryFor(product);
+    if (gallery.length > 1) selectGalleryPhoto(product, (selectedGalleryIndex + direction + gallery.length) % gallery.length);
+    return;
+  }
   if (variants.length < 2) return;
   const current = variants.findIndex(item => item.id === selectedVariant?.id);
   const next = current < 0 ? (direction > 0 ? 0 : variants.length - 1) : (current + direction + variants.length) % variants.length;
   selectColor(product, variants[next]);
+}
+function renderProductPhotos() {
+  $('#productPhotoList').innerHTML = editingGalleryUrls.map((url, index) => `<div class="product-photo-tile"><img src="${escapeHtml(url)}" alt="Saved product photo ${index + 1}"><div>${index === 0 ? '<b>Cover photo</b>' : `<button type="button" data-photo-cover="${index}">Make cover</button>`}<button type="button" data-photo-remove="${index}">Remove</button></div></div>`).join('');
+  const files = [...$('#productForm').elements.images.files];
+  $('#productPhotoStatus').textContent = files.length ? `${files.length} new photo${files.length === 1 ? '' : 's'} selected. ${editingGalleryUrls.length + files.length} of 12 total.` : editingGalleryUrls.length ? `${editingGalleryUrls.length} saved photo${editingGalleryUrls.length === 1 ? '' : 's'}.` : 'No photos yet.';
 }
 function renderCart() {
   $('#cartCount').textContent = count();
@@ -324,23 +364,35 @@ async function saveProduct(event) {
     if (!form.elements.cost.value.trim() || !Number.isSafeInteger(cost) || cost < 0) throw new Error('Enter what you paid for one item in whole PKR, zero or more.');
     if (!Number.isSafeInteger(stock) || stock < 0) throw new Error('Enter a whole stock quantity, zero or more.');
     if (onSale && (salePrice === null || !Number.isSafeInteger(salePrice) || salePrice <= 0 || salePrice >= regularPrice)) throw new Error('Enter a sale price below the regular price to add this product to On Sale.');
-    let image_url = form.elements.imageUrl.value.trim() || null;
-    const file = form.elements.image.files[0];
-    if (file) {
-      const body = new FormData(); body.append('image',file);
-      image_url = (await api('/api/admin/images',{method:'POST',body})).image_url;
+    const files = [...form.elements.images.files];
+    if (editingGalleryUrls.length + files.length > 12) throw new Error('A product can have up to 12 photos. Remove some before saving.');
+    for (const file of files) {
+      if (!['image/jpeg','image/png','image/webp'].includes(file.type) || !file.size || file.size > 5_000_000) throw new Error('Each photo must be a JPG, PNG, or WebP image under 5 MB.');
     }
+    for (let index = 0; index < files.length; index++) {
+      $('#productPhotoStatus').textContent = `Uploading photo ${index + 1} of ${files.length}…`;
+      try {
+        const body = new FormData(); body.append('image',files[index]);
+        editingGalleryUrls.push((await api('/api/admin/images',{method:'POST',body})).image_url);
+      } catch (error) {
+        form.elements.images.value = '';
+        renderProductPhotos();
+        throw new Error(`Photo ${index + 1} could not upload. Saved uploads are kept here; select the remaining photos and try again. ${error.message}`);
+      }
+    }
+    form.elements.images.value = '';
+    renderProductPhotos();
     const product = {
       name:form.elements.name.value.trim(), brand:form.elements.brand.value.trim(), category:form.elements.category.value,
       description:form.elements.description.value.trim(), price_pkr:regularPrice, cost_pkr:cost,
       sale_price_pkr:salePrice,
-      stock, image_url, published:form.elements.published.checked
+      stock, image_url:editingGalleryUrls[0] || null, gallery_urls:editingGalleryUrls, published:form.elements.published.checked
     };
     const id = form.elements.productId.value;
     await api(id ? `/api/admin/products/${id}` : '/api/admin/products', {
       method:id ? 'PATCH' : 'POST', body:JSON.stringify(product)
     });
-    form.reset(); form.elements.productId.value = ''; syncSaleInput(); $('#productFormTitle').textContent = 'Add a product';
+    form.reset(); form.elements.productId.value = ''; editingGalleryUrls = []; renderProductPhotos(); syncSaleInput(); $('#productFormTitle').textContent = 'Add a product';
     await loadAdmin(); await loadProducts(); notify('Product saved.');
   } catch (error) { notify(error.message); } finally { button.disabled = false; }
 }
@@ -411,6 +463,18 @@ document.addEventListener('click', async event => {
     const product = products.find(item => item.id === target.dataset.product);
     selectColor(product, variantsFor(product).find(item => item.id === target.dataset.selectColor));
   }
+  if (target.dataset.galleryPhoto !== undefined) {
+    const product = products.find(item => item.id === target.dataset.product);
+    if (product) selectGalleryPhoto(product, Number(target.dataset.galleryPhoto));
+  }
+  if (target.dataset.photoCover !== undefined) {
+    editingGalleryUrls.unshift(editingGalleryUrls.splice(Number(target.dataset.photoCover), 1)[0]);
+    renderProductPhotos();
+  }
+  if (target.dataset.photoRemove !== undefined) {
+    editingGalleryUrls.splice(Number(target.dataset.photoRemove), 1);
+    renderProductPhotos();
+  }
   if (target.dataset.brand !== undefined) { brand = target.dataset.brand; renderProducts(); }
   if (target.dataset.close) closeOverlay(target.dataset.close);
   if (target.dataset.remove) { cart = cart.filter(item => `${item.id}:${item.variant_id || ''}` !== target.dataset.remove); renderCart(); }
@@ -430,9 +494,11 @@ document.addEventListener('click', async event => {
     const form = $('#productForm');
     for (const [key,value] of Object.entries({
       productId:product.id,name:product.name,brand:product.brand || '',category:product.category,price:product.price_pkr,cost:product.cost_pkr ?? '',
-      stock:product.stock,salePrice:product.sale_price_pkr ?? '',description:product.description,
-      imageUrl:product.image_url ?? ''
+      stock:product.stock,salePrice:product.sale_price_pkr ?? '',description:product.description
     })) form.elements[key].value = value;
+    form.elements.images.value = '';
+    editingGalleryUrls = [...galleryFor(product)];
+    renderProductPhotos();
     form.elements.published.checked = product.published;
     form.elements.onSale.checked = product.sale_price_pkr != null;
     syncSaleInput();
@@ -487,6 +553,7 @@ document.addEventListener('click', async event => {
   }
 });
 document.addEventListener('change', async event => {
+  if (event.target === $('#productForm').elements.images) renderProductPhotos();
   if (!event.target.dataset.orderStatus) return;
   const select = event.target;
   const order = orders.find(item => item.id === select.dataset.orderStatus);

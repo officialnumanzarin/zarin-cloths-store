@@ -14,6 +14,7 @@ create table if not exists public.products (
   sale_price_pkr integer check (sale_price_pkr is null or (sale_price_pkr > 0 and sale_price_pkr < price_pkr)),
   stock integer not null default 0 check (stock >= 0),
   image_url text,
+  gallery_urls text[] not null default '{}',
   published boolean not null default false,
   archived_at timestamptz,
   created_at timestamptz not null default now(),
