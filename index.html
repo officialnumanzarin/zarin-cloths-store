@@ -22,7 +22,17 @@
   <main id="top">
     <section class="hero">
       <div class="hero-copy"><p class="eyebrow">A little something, beautifully chosen</p><h1>Everyday elegance,<br><em>the Zarin way.</em></h1><p class="hero-text">Clothing and thoughtful details for the moments that make a home and a life.</p><a class="button button-dark" href="#shop">Explore the collection <span>↗</span></a><div class="hero-note"><span class="note-mark">✳</span><span>Chosen with care<br /><b>Delivered nationwide</b></span></div></div>
-      <div class="hero-image"><img src="assets/womens-category.png" alt="Embroidered Pakistani clothing in warm rose and cream" /><div class="image-caption">A season of soft details <span>01 / 04</span></div></div>
+      <div class="hero-image hero-carousel" id="heroCarousel" aria-label="Zarin Cloths featured collections" aria-roledescription="carousel">
+        <div class="hero-track" id="heroTrack">
+          <div class="hero-slide" aria-roledescription="slide" aria-label="1 of 3, women's clothing"><img src="assets/womens-category.png" alt="Embroidered Pakistani clothing in warm rose and cream" fetchpriority="high" /></div>
+          <div class="hero-slide" aria-roledescription="slide" aria-label="2 of 3, men's clothing and shawls"><img src="assets/mens-hero.jpg" alt="One man in three shalwar qamees and shawl styles in a warm courtyard" /></div>
+          <div class="hero-slide" aria-roledescription="slide" aria-label="3 of 3, home textiles"><img src="assets/home-hero.jpg" alt="Patterned bed sheets and flowing curtains in a warm home interior" /></div>
+        </div>
+        <button type="button" class="hero-arrow hero-arrow-prev" id="heroPrev" aria-label="Previous featured image">‹</button>
+        <button type="button" class="hero-arrow hero-arrow-next" id="heroNext" aria-label="Next featured image">›</button>
+        <div class="image-caption"><span id="heroCaption">A season of soft details</span><span id="heroPosition">01 / 03</span></div>
+        <div class="hero-dots" aria-label="Choose featured image"><button type="button" class="active" data-hero-slide="0" aria-label="Show women's clothing image" aria-current="true"></button><button type="button" data-hero-slide="1" aria-label="Show men's clothing image"></button><button type="button" data-hero-slide="2" aria-label="Show home textiles image"></button></div>
+      </div>
     </section>
     <div class="service-strip"><span>✳ Nationwide delivery</span><span>✳ COD or EasyPaisa</span><span>✳ Carefully selected</span><span>✳ Questions? We’re here to help</span></div>
     <section class="category-section content-wrap" aria-labelledby="categoryHeading"><div class="section-heading"><div><p class="eyebrow">Find your something</p><h2 id="categoryHeading">Shop by collection</h2></div><a class="text-link" href="#shop">View everything ↗</a></div><div class="category-grid" id="categoryGrid"></div></section>

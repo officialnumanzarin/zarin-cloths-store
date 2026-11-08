@@ -32,6 +32,43 @@ const notify = message => {
   clearTimeout(notify.timer);
   notify.timer = setTimeout(() => el.classList.remove('show'), 4000);
 };
+const heroCaptions = ['A season of soft details', 'Three ways to wear a classic', 'Thoughtful touches for home'];
+let heroIndex = 0;
+let heroPaused = false;
+function showHeroSlide(index) {
+  heroIndex = (index + heroCaptions.length) % heroCaptions.length;
+  $('#heroTrack').style.transform = `translateX(-${heroIndex * 100}%)`;
+  $('#heroCaption').textContent = heroCaptions[heroIndex];
+  $('#heroPosition').textContent = `${String(heroIndex + 1).padStart(2, '0')} / 03`;
+  document.querySelectorAll('[data-hero-slide]').forEach((button, i) => {
+    button.classList.toggle('active', i === heroIndex);
+    if (i === heroIndex) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  });
+}
+const heroCarousel = $('#heroCarousel');
+heroCarousel.addEventListener('mouseenter', () => { heroPaused = true; });
+heroCarousel.addEventListener('mouseleave', () => { heroPaused = false; });
+heroCarousel.addEventListener('focusin', () => { heroPaused = true; });
+heroCarousel.addEventListener('focusout', event => { if (!heroCarousel.contains(event.relatedTarget)) heroPaused = false; });
+$('#heroPrev').addEventListener('click', () => showHeroSlide(heroIndex - 1));
+$('#heroNext').addEventListener('click', () => showHeroSlide(heroIndex + 1));
+document.querySelectorAll('[data-hero-slide]').forEach(button => button.addEventListener('click', () => showHeroSlide(Number(button.dataset.heroSlide))));
+let heroTouchStart = null;
+heroCarousel.addEventListener('touchstart', event => {
+  if (event.touches.length === 1) heroTouchStart = { x:event.touches[0].clientX, y:event.touches[0].clientY };
+}, { passive:true });
+heroCarousel.addEventListener('touchend', event => {
+  if (!heroTouchStart || !event.changedTouches.length) return;
+  const dx = event.changedTouches[0].clientX - heroTouchStart.x;
+  const dy = event.changedTouches[0].clientY - heroTouchStart.y;
+  heroTouchStart = null;
+  if (Math.abs(dx) >= 45 && Math.abs(dx) > Math.abs(dy) * 1.25) showHeroSlide(heroIndex + (dx < 0 ? 1 : -1));
+}, { passive:true });
+heroCarousel.addEventListener('touchcancel', () => { heroTouchStart = null; });
+if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  setInterval(() => { if (!heroPaused && !document.hidden) showHeroSlide(heroIndex + 1); }, 5500);
+}
 const count = () => cart.reduce((sum, item) => sum + item.quantity, 0);
 const subtotal = () => cart.reduce((sum, item) => sum + item.quantity * item.price, 0);
 const delivery = () => count() ? 250 + 50 * (count() - 1) : 0;
