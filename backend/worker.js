@@ -93,7 +93,7 @@ export default {
         return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
       }
       if (url.pathname === '/api/products' && request.method === 'GET') {
-        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,gallery_urls,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore });
+        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,gallery_urls,sort_order,sale_sort_order,created_at,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore });
         return json(data);
       }
       if (url.pathname === '/api/newsletter' && request.method === 'POST') {
@@ -170,6 +170,13 @@ export default {
           await supabase(env, `/storage/v1/object/product-images/${filename}`, { method: 'POST', headers: { 'content-type': file.type, 'x-upsert': 'false' }, body: file.stream(), duplex: 'half' });
           return json({ image_url: `${env.SUPABASE_URL}/storage/v1/object/public/product-images/${filename}` }, 201);
         }
+        if (url.pathname === '/api/admin/collection-order' && request.method === 'POST') {
+          const input = await request.json();
+          const ids = input?.product_ids;
+          if (!(allowedCategories.has(input?.collection) || input?.collection === 'On Sale') || !Array.isArray(ids) || ids.length > 500 || ids.some(id => !/^[0-9a-f-]{36}$/i.test(id)) || new Set(ids).size !== ids.length) throw new Error('Invalid collection order');
+          await supabase(env, '/rest/v1/rpc/reorder_store_products', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ p_collection:input.collection, p_product_ids:ids }) });
+          return json({ saved:true });
+        }
         if (url.pathname === '/api/admin/products' && request.method === 'POST') {
           const input = await request.json();
           const product = validateProduct(input, env);
@@ -206,6 +213,24 @@ export default {
           return data?.length ? json(data[0]) : json({ error:'Product not found' }, 404);
         }
         const productMatch = url.pathname.match(/^\/api\/admin\/products\/([0-9a-f-]{36})$/i);
+        if (productMatch && request.method === 'DELETE') {
+          const id = productMatch[1];
+          const rows = await supabase(env, `/rest/v1/products?id=eq.${id}&select=id,name,image_url,gallery_urls,product_variants(image_url)`);
+          const product = rows?.[0];
+          if (!product) return json({ error:'Product not found' }, 404);
+          const removed = await supabase(env, `/rest/v1/products?id=eq.${id}&select=id`, { method:'DELETE', headers:{ prefer:'return=representation' } });
+          if (!removed?.length) return json({ error:'Product not found' }, 404);
+          const prefix = `${env.SUPABASE_URL}/storage/v1/object/public/product-images/`;
+          const urls = new Set([product.image_url, ...(product.gallery_urls || []), ...(product.product_variants || []).map(variant => variant.image_url)]);
+          const files = [...urls].filter(imageUrl => typeof imageUrl === 'string' && imageUrl.startsWith(prefix))
+            .map(imageUrl => imageUrl.slice(prefix.length)).filter(filename => /^[0-9a-f-]{36}\.(jpg|png|webp)$/i.test(filename));
+          let photosNotDeleted = 0;
+          for (const filename of files) {
+            try { await supabase(env, `/storage/v1/object/product-images/${filename}`, { method:'DELETE' }); }
+            catch { photosNotDeleted += 1; }
+          }
+          return json({ deleted:true, photos_not_deleted:photosNotDeleted });
+        }
         if (productMatch && request.method === 'PATCH') {
           const input = await request.json();
           const product = validateProduct(input, env);

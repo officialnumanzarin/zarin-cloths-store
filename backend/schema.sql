@@ -15,6 +15,8 @@ create table if not exists public.products (
   stock integer not null default 0 check (stock >= 0),
   image_url text,
   gallery_urls text[] not null default '{}',
+  sort_order integer not null default 0,
+  sale_sort_order integer not null default 0,
   published boolean not null default false,
   archived_at timestamptz,
   created_at timestamptz not null default now(),

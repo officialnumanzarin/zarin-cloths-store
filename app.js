@@ -104,6 +104,9 @@ function filteredProducts() {
     (!query || `${product.name} ${brandFor(product)} ${product.category} ${product.description}`.toLowerCase().includes(query)));
   if ($('#sortSelect').value === 'price-low') list.sort((a,b) => priceFor(a) - priceFor(b));
   if ($('#sortSelect').value === 'price-high') list.sort((a,b) => priceFor(b) - priceFor(a));
+  if ($('#sortSelect').value === 'featured') list.sort((a,b) =>
+    (category === 'On Sale' ? a.sale_sort_order - b.sale_sort_order : a.sort_order - b.sort_order) ||
+    new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   return list;
 }
 function renderBrandFilters() {
@@ -302,8 +305,9 @@ function renderAdmin() {
     <div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt="">
     <div class="admin-product-info"><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Cost: ${product.cost_pkr == null ? 'Add cost' : money(product.cost_pkr)} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}${product.sale_price_pkr != null ? ' · On Sale' : ''}</p>
     <div class="inventory-controls">${(product.product_variants || []).length ? product.product_variants.map(variant => `<div class="inventory-row"><label>${escapeHtml(variant.color_name)} stock<input type="number" min="0" step="1" value="${variant.stock}" data-inventory-stock></label><button type="button" data-save-variant-stock="${variant.id}">Save stock</button></div>`).join('') : `<div class="inventory-row"><label>Stock on hand<input type="number" min="0" step="1" value="${product.stock}" data-inventory-stock></label><button type="button" data-save-product-stock="${product.id}">Save stock</button></div>`}</div></div>
-    <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button><button data-manage-colors="${product.id}">Colours</button><button data-archive-product="${product.id}">Remove</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
-  $('#adminArchivedList').innerHTML = archivedProducts.map(product => `<div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt=""><div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)} · Hidden from shoppers</p></div><div class="admin-item-actions"><button type="button" data-restore-product="${product.id}">Restore</button></div></div>`).join('') || '<p class="muted">No removed products.</p>';
+    <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button><button data-manage-colors="${product.id}">Colours</button><button data-archive-product="${product.id}">Remove</button><button class="delete-button" data-delete-product="${product.id}">Delete permanently</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
+  $('#adminArchivedList').innerHTML = archivedProducts.map(product => `<div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt=""><div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)} · Hidden from shoppers</p></div><div class="admin-item-actions"><button type="button" data-restore-product="${product.id}">Restore</button><button type="button" class="delete-button" data-delete-product="${product.id}">Delete permanently</button></div></div>`).join('') || '<p class="muted">No removed products.</p>';
+  renderArrange();
   $('#adminOrderList').innerHTML = orders.length ? orders.map(order => `
     <div class="order-card" data-order-card="${order.id}"><h4>${orderNumber(order.order_number)} · ${escapeHtml(order.customer_name)} · ${money(order.total_pkr)}</h4>
     <p>${new Date(order.created_at).toLocaleString('en-PK')} · ${escapeHtml(order.phone)} · ${escapeHtml(order.email || 'No email')}<br>
@@ -317,6 +321,18 @@ function renderAdmin() {
     ${order.payment_method === 'EasyPaisa' && order.status === 'Awaiting payment' ? '<p class="muted">Check the EasyPaisa payment in your account before changing this order to Confirmed.</p>' : ''}</div>`).join('') :
     '<div class="empty-state">Order requests will appear here.</div>';
   renderAnalytics();
+}
+function renderArrange() {
+  const collection = $('#arrangeCollection').value;
+  const list = adminProducts.filter(product => collection === 'On Sale' ? product.sale_price_pkr != null : product.category === collection);
+  list.sort((a,b) => (collection === 'On Sale' ? a.sale_sort_order - b.sale_sort_order : a.sort_order - b.sort_order) || new Date(b.created_at) - new Date(a.created_at));
+  $('#arrangeList').innerHTML = list.map(product => `<div class="arrange-item" data-arrange-id="${product.id}"><button type="button" class="arrange-handle" data-arrange-handle aria-label="Drag ${escapeHtml(product.name)} to reorder" title="Drag to reorder">⋮⋮</button><img src="${escapeHtml(imageFor(product))}" alt=""><div><b>${escapeHtml(product.name)}</b><small>${product.published ? 'Visible' : 'Hidden'}${product.sale_price_pkr != null ? ' · On Sale' : ''}</small></div><div class="arrange-move"><button type="button" data-order-move="up" aria-label="Move ${escapeHtml(product.name)} up">↑</button><button type="button" data-order-move="down" aria-label="Move ${escapeHtml(product.name)} down">↓</button></div></div>`).join('') || '<p class="muted">No products in this collection yet.</p>';
+  $('#saveCollectionOrder').disabled = true;
+  $('#arrangeStatus').textContent = list.length ? 'Drag a handle or use the arrows, then save.' : 'Add a product to this collection to arrange it.';
+}
+function markArrangeChanged() {
+  $('#saveCollectionOrder').disabled = false;
+  $('#arrangeStatus').textContent = 'Order changed. Save to update the store.';
 }
 function analyticsData() {
   const period = $('#analyticsPeriod').value;
@@ -513,6 +529,15 @@ document.addEventListener('click', async event => {
     renderProductPhotos();
   }
   if (target.dataset.brand !== undefined) { brand = target.dataset.brand; renderProducts(); }
+  if (target.dataset.orderMove) {
+    const row = target.closest('.arrange-item');
+    const other = target.dataset.orderMove === 'up' ? row.previousElementSibling : row.nextElementSibling;
+    if (other?.classList.contains('arrange-item')) {
+      if (target.dataset.orderMove === 'up') $('#arrangeList').insertBefore(row, other);
+      else $('#arrangeList').insertBefore(other, row);
+      markArrangeChanged();
+    }
+  }
   if (target.dataset.close) closeOverlay(target.dataset.close);
   if (target.dataset.remove) { cart = cart.filter(item => `${item.id}:${item.variant_id || ''}` !== target.dataset.remove); renderCart(); }
   if (target.dataset.qty) {
@@ -560,6 +585,21 @@ document.addEventListener('click', async event => {
       catch (error) { target.disabled = false; notify(error.message); }
     }
   }
+  if (target.dataset.deleteProduct) {
+    const id = target.dataset.deleteProduct;
+    const product = [...adminProducts, ...archivedProducts].find(item => item.id === id);
+    if (product && confirm(`Permanently delete “${product.name}”? This removes the product, its colours and uploaded photos. It cannot be restored. Past order details will remain.`)) {
+      target.disabled = true;
+      try {
+        const result = await api(`/api/admin/products/${id}`, {method:'DELETE'});
+        if ($('#productForm').elements.productId.value === id) {
+          $('#productForm').reset(); editingGalleryUrls = []; renderProductPhotos(); syncSaleInput(); $('#productFormTitle').textContent = 'Add a product';
+        }
+        await loadAdmin(); await loadProducts();
+        notify(result.photos_not_deleted ? `Product deleted. ${result.photos_not_deleted} photo file(s) could not be removed from storage.` : 'Product and photos permanently deleted.');
+      } catch (error) { target.disabled = false; notify(error.message); }
+    }
+  }
   if (target.dataset.restoreProduct) {
     target.disabled = true;
     try { await api(`/api/admin/products/${target.dataset.restoreProduct}/restore`, {method:'PATCH'}); await loadAdmin(); notify('Product restored. Edit it to make it visible to shoppers.'); }
@@ -590,6 +630,7 @@ document.addEventListener('click', async event => {
   }
 });
 document.addEventListener('change', async event => {
+  if (event.target.id === 'arrangeCollection') renderArrange();
   if (event.target === $('#productForm').elements.images) renderProductPhotos();
   if (!event.target.dataset.orderStatus) return;
   const select = event.target;
@@ -602,6 +643,48 @@ document.addEventListener('change', async event => {
     const updated = await api(`/api/admin/orders/${order.id}`,{method:'PATCH',body:JSON.stringify({status:select.value,tracking_url:order.tracking_url || '',courier_name:order.courier_name || ''})});
     Object.assign(order,updated); renderAdmin(); notify('Order status updated.');
   } catch (error) { select.value = order.status; notify(error.message); }
+});
+$('#saveCollectionOrder').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  $('#arrangeStatus').textContent = 'Saving product order…';
+  try {
+    await api('/api/admin/collection-order', {method:'POST', body:JSON.stringify({
+      collection:$('#arrangeCollection').value,
+      product_ids:[...document.querySelectorAll('#arrangeList [data-arrange-id]')].map(row => row.dataset.arrangeId)
+    })});
+    await loadAdmin(); await loadProducts(); notify('Product order saved.');
+  } catch (error) { button.disabled = false; $('#arrangeStatus').textContent = 'Could not save. Try again or refresh products.'; notify(error.message); }
+});
+let draggingArrangeRow = null;
+$('#arrangeList').addEventListener('pointerdown', event => {
+  const handle = event.target.closest('[data-arrange-handle]');
+  if (!handle) return;
+  draggingArrangeRow = handle.closest('.arrange-item');
+  draggingArrangeRow.classList.add('dragging');
+  handle.setPointerCapture(event.pointerId);
+});
+$('#arrangeList').addEventListener('pointermove', event => {
+  if (!draggingArrangeRow) return;
+  const list = $('#arrangeList');
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.arrange-item');
+  if (!target || target === draggingArrangeRow || target.parentElement !== list) return;
+  const after = event.clientY > target.getBoundingClientRect().top + target.getBoundingClientRect().height / 2;
+  list.insertBefore(draggingArrangeRow, after ? target.nextElementSibling : target);
+  markArrangeChanged();
+});
+const finishArrangeDrag = () => { draggingArrangeRow?.classList.remove('dragging'); draggingArrangeRow = null; };
+$('#arrangeList').addEventListener('pointerup', finishArrangeDrag);
+$('#arrangeList').addEventListener('pointercancel', finishArrangeDrag);
+$('#arrangeList').addEventListener('keydown', event => {
+  if (!event.target.matches('[data-arrange-handle]') || !['ArrowUp','ArrowDown'].includes(event.key)) return;
+  event.preventDefault();
+  const row = event.target.closest('.arrange-item');
+  const other = event.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+  if (!other?.classList.contains('arrange-item')) return;
+  if (event.key === 'ArrowUp') $('#arrangeList').insertBefore(row, other);
+  else $('#arrangeList').insertBefore(other, row);
+  event.target.focus(); markArrangeChanged();
 });
 document.querySelectorAll('.overlay').forEach(overlay =>
   overlay.addEventListener('click', event => { if (event.target === overlay) closeOverlay(overlay.id); }));
