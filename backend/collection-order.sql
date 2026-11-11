@@ -18,7 +18,7 @@ create or replace function public.reorder_store_products(p_collection text, p_pr
 returns void language plpgsql security invoker set search_path = '' as $$
 declare expected_count integer;
 begin
-  if p_collection not in ('Men''s Unstitched','Women''s Clothing','Shawls','Home & Accessories','On Sale')
+  if (p_collection <> 'On Sale' and not exists (select 1 from public.collections where key = p_collection))
      or p_product_ids is null or cardinality(p_product_ids) > 500 then
     raise exception 'Invalid collection order';
   end if;

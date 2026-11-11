@@ -5,10 +5,27 @@
 create schema if not exists extensions;
 create extension if not exists pgcrypto with schema extensions;
 
+create table if not exists public.collections (
+  key text primary key,
+  name text not null unique check (length(btrim(name)) between 2 and 80),
+  caption text not null default '' check (length(caption) <= 160),
+  image_url text,
+  visible boolean not null default true,
+  sort_order integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+insert into public.collections (key, name, caption, image_url, sort_order) values
+  ('Men''s Unstitched', 'Men''s Clothing', 'A considered classic', 'assets/mens-category.png', 0),
+  ('Women''s Clothing', 'Women''s Clothing', 'Soft details, lovely layers', 'assets/womens-category.png', 1),
+  ('Shawls', 'Shawls', 'A little warmth', 'assets/shawls-category.png', 2),
+  ('Home & Accessories', 'Home & Accessories', 'Thoughtful finishing touches', 'assets/home-category.png', 3)
+on conflict (key) do nothing;
+
 create table if not exists public.products (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 2 and 160),
-  category text not null check (category in ('Men''s Unstitched','Women''s Clothing','Shawls','Home & Accessories')),
+  category text not null references public.collections(key) on delete restrict,
   description text not null default '',
   price_pkr integer not null check (price_pkr > 0),
   sale_price_pkr integer check (sale_price_pkr is null or (sale_price_pkr > 0 and sale_price_pkr < price_pkr)),
@@ -54,11 +71,12 @@ create table if not exists public.order_items (
 create index if not exists order_items_order_idx on public.order_items (order_id);
 
 alter table public.products enable row level security;
+alter table public.collections enable row level security;
 alter table public.orders enable row level security;
 alter table public.order_items enable row level security;
 
-revoke all on public.products, public.orders, public.order_items from anon, authenticated;
-grant select, insert, update, delete on public.products, public.orders, public.order_items to service_role;
+revoke all on public.products, public.collections, public.orders, public.order_items from anon, authenticated;
+grant select, insert, update, delete on public.products, public.collections, public.orders, public.order_items to service_role;
 grant usage, select on sequence public.order_items_id_seq to service_role;
 
 -- Called only by the store server with a service-role secret. Every order is a
