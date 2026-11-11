@@ -3,7 +3,6 @@
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
 });
-const allowedCategories = new Set(["Men's Unstitched", "Women's Clothing", 'Shawls', 'Home & Accessories']);
 const noStore = { 'cache-control': 'no-store' };
 
 async function supabase(env, path, options = {}) {
@@ -52,7 +51,7 @@ function validateProduct(input, env) {
   };
   if (p.name.length < 2 || p.name.length > 160) throw new Error('Invalid product name: use 2 to 160 characters.');
   if (p.brand.length > 80) throw new Error('Invalid brand: use 80 characters or fewer.');
-  if (!allowedCategories.has(p.category)) throw new Error('Invalid category: choose one of the four product categories.');
+  if (!p.category || p.category.length > 80) throw new Error('Invalid collection: choose a collection in Store Management.');
   if (p.description.length > 3000) throw new Error('Invalid description: use 3,000 characters or fewer.');
   if (!Number.isSafeInteger(p.price_pkr) || p.price_pkr <= 0) throw new Error('Invalid regular price: enter a whole PKR amount above zero.');
   if (!Number.isSafeInteger(p.cost_pkr) || p.cost_pkr < 0 || input.cost_pkr === null || input.cost_pkr === '') throw new Error('Invalid product cost: enter what you paid for one item in whole PKR, zero or more.');
@@ -80,8 +79,32 @@ function validateStock(input) {
 
 const safeError = error => {
   const msg = String(error?.message || 'Request failed');
-  return /Invalid|unavailable|Too many|Choose a colour|Verify payment|Cancelled orders/.test(msg) ? msg : 'The request could not be completed.';
+  return /Invalid|unavailable|Too many|Choose a colour|Verify payment|Cancelled orders|Move its products/.test(msg) ? msg : 'The request could not be completed.';
 };
+
+const legacyCollectionKeys = new Set(["Men's Unstitched", "Women's Clothing", 'Shawls', 'Home & Accessories']);
+const validCollectionKey = key => typeof key === 'string' && (legacyCollectionKeys.has(key) || /^[0-9a-f-]{36}$/i.test(key));
+async function collectionExists(env, key) {
+  if (!validCollectionKey(key)) return false;
+  const rows = await supabase(env, `/rest/v1/collections?key=eq.${encodeURIComponent(key)}&select=key&limit=1`);
+  return rows.length > 0;
+}
+
+function validateCollection(input, env) {
+  const collection = {
+    name: String(input?.name || '').trim(),
+    caption: String(input?.caption || '').trim(),
+    image_url: input?.image_url ? String(input.image_url) : null,
+    visible: input?.visible === true,
+    sort_order: Number(input?.sort_order)
+  };
+  if (collection.name.length < 2 || collection.name.length > 80 || collection.name === 'On Sale') throw new Error('Invalid collection name: use 2 to 80 characters.');
+  if (collection.caption.length > 160) throw new Error('Invalid collection caption: use 160 characters or fewer.');
+  const imagePrefix = `${env.SUPABASE_URL}/storage/v1/object/public/product-images/`;
+  if (collection.image_url && !collection.image_url.startsWith(imagePrefix) && !/^assets\/(mens|womens|shawls|home)-category\.png$/.test(collection.image_url)) throw new Error('Invalid collection photo.');
+  if (!Number.isSafeInteger(collection.sort_order) || collection.sort_order < 0 || collection.sort_order > 9999) throw new Error('Invalid collection position: use 0 to 9999.');
+  return collection;
+}
 
 export default {
   async fetch(request, env) {
@@ -92,9 +115,16 @@ export default {
       if (url.pathname === '/api/config' && request.method === 'GET') {
         return json({ supabase_url: env.SUPABASE_URL, supabase_publishable_key: env.SUPABASE_PUBLISHABLE_KEY });
       }
+      if (url.pathname === '/api/collections' && request.method === 'GET') {
+        return json(await supabase(env, '/rest/v1/collections?select=key,name,caption,image_url,sort_order&visible=eq.true&order=sort_order.asc,created_at.asc', { headers:noStore }));
+      }
       if (url.pathname === '/api/products' && request.method === 'GET') {
-        const data = await supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,gallery_urls,sort_order,sale_sort_order,created_at,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore });
-        return json(data);
+        const [data, visible] = await Promise.all([
+          supabase(env, '/rest/v1/products?select=id,name,brand,category,description,price_pkr,sale_price_pkr,stock,image_url,gallery_urls,sort_order,sale_sort_order,created_at,product_variants(id,color_name,stock,image_url,active)&published=eq.true&archived_at=is.null&order=created_at.desc', { headers: noStore }),
+          supabase(env, '/rest/v1/collections?select=key&visible=eq.true', { headers:noStore })
+        ]);
+        const visibleKeys = new Set(visible.map(row => row.key));
+        return json(data.filter(product => visibleKeys.has(product.category)));
       }
       if (url.pathname === '/api/newsletter' && request.method === 'POST') {
         if (request.headers.get('origin') !== url.origin) return json({ error: 'Invalid signup request.' }, 403);
@@ -122,12 +152,38 @@ export default {
         const input = await request.json();
         if (!Array.isArray(input.items) || input.items.length < 1 || input.items.length > 20) return json({ error: 'Invalid cart' }, 400);
         const rows = input.items.map(i => ({ id: String(i.id), variant_id: i.variant_id || null, quantity: Number(i.quantity) }));
+        if (rows.some(item => !/^[0-9a-f-]{36}$/i.test(item.id) || (item.variant_id && !/^[0-9a-f-]{36}$/i.test(item.variant_id)) || !Number.isSafeInteger(item.quantity) || item.quantity < 1 || item.quantity > 50)) return json({error:'Invalid cart'}, 400);
+        const visible = await supabase(env, '/rest/v1/collections?select=key&visible=eq.true');
+        const visibleKeys = new Set(visible.map(item => item.key));
+        const requested = await supabase(env, `/rest/v1/products?select=id,category,published,archived_at&id=in.(${rows.map(item => item.id).join(',')})`);
+        if (requested.length !== new Set(rows.map(item => item.id)).size || requested.some(item => !item.published || item.archived_at || !visibleKeys.has(item.category))) return json({error:'One item is unavailable. Refresh your bag and try again.'}, 409);
         const result = await supabase(env, '/rest/v1/rpc/place_store_order', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ p_name: input.name, p_phone: input.phone, p_email: input.email, p_address: input.address, p_city: input.city, p_region: input.region, p_note: input.note || '', p_payment_method: input.payment_method, p_items: rows }) });
         return json(result, 201);
       }
       if (url.pathname.startsWith('/api/admin/')) {
         if (!await requireAdmin(request, env)) return json({ error: 'Admin sign-in required.' }, 401);
         if (url.pathname === '/api/admin/products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=*,product_variants(*)&archived_at=is.null&order=created_at.desc'));
+        if (url.pathname === '/api/admin/collections' && request.method === 'GET') return json(await supabase(env, '/rest/v1/collections?select=*&order=sort_order.asc,created_at.asc'));
+        if (url.pathname === '/api/admin/collections' && request.method === 'POST') {
+          const collection = validateCollection(await request.json(), env);
+          collection.key = crypto.randomUUID();
+          const rows = await supabase(env, '/rest/v1/collections?select=*', { method:'POST', headers:{'content-type':'application/json', prefer:'return=representation'}, body:JSON.stringify(collection) });
+          return json(rows[0], 201);
+        }
+        const collectionMatch = url.pathname.match(/^\/api\/admin\/collections\/([^/]+)$/i);
+        const collectionKey = collectionMatch ? decodeURIComponent(collectionMatch[1]) : null;
+        if (collectionMatch && !validCollectionKey(collectionKey)) return json({error:'Invalid collection.'}, 400);
+        if (collectionMatch && request.method === 'PATCH') {
+          const collection = validateCollection(await request.json(), env);
+          const rows = await supabase(env, `/rest/v1/collections?key=eq.${encodeURIComponent(collectionKey)}&select=*`, { method:'PATCH', headers:{'content-type':'application/json', prefer:'return=representation'}, body:JSON.stringify(collection) });
+          return rows?.length ? json(rows[0]) : json({error:'Collection not found.'}, 404);
+        }
+        if (collectionMatch && request.method === 'DELETE') {
+          const used = await supabase(env, `/rest/v1/products?category=eq.${encodeURIComponent(collectionKey)}&select=id&limit=1`);
+          if (used.length) return json({error:'Move its products to another collection before deleting it.'}, 409);
+          const rows = await supabase(env, `/rest/v1/collections?key=eq.${encodeURIComponent(collectionKey)}&select=key`, {method:'DELETE', headers:{prefer:'return=representation'}});
+          return rows?.length ? json({deleted:true}) : json({error:'Collection not found.'}, 404);
+        }
         if (url.pathname === '/api/admin/archived-products' && request.method === 'GET') return json(await supabase(env, '/rest/v1/products?select=id,name,category,image_url,archived_at&archived_at=not.is.null&order=archived_at.desc'));
         if (url.pathname === '/api/admin/orders' && request.method === 'GET') return json(await supabase(env, '/rest/v1/orders?select=*,order_items(*)&order=created_at.desc'));
         if (url.pathname === '/api/admin/ai-insights' && request.method === 'POST') {
@@ -173,13 +229,14 @@ export default {
         if (url.pathname === '/api/admin/collection-order' && request.method === 'POST') {
           const input = await request.json();
           const ids = input?.product_ids;
-          if (!(allowedCategories.has(input?.collection) || input?.collection === 'On Sale') || !Array.isArray(ids) || ids.length > 500 || ids.some(id => !/^[0-9a-f-]{36}$/i.test(id)) || new Set(ids).size !== ids.length) throw new Error('Invalid collection order');
+          if (!(input?.collection === 'On Sale' || await collectionExists(env, input?.collection)) || !Array.isArray(ids) || ids.length > 500 || ids.some(id => !/^[0-9a-f-]{36}$/i.test(id)) || new Set(ids).size !== ids.length) throw new Error('Invalid collection order');
           await supabase(env, '/rest/v1/rpc/reorder_store_products', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ p_collection:input.collection, p_product_ids:ids }) });
           return json({ saved:true });
         }
         if (url.pathname === '/api/admin/products' && request.method === 'POST') {
           const input = await request.json();
           const product = validateProduct(input, env);
+          if (!await collectionExists(env, product.category)) throw new Error('Invalid collection: choose an existing collection.');
           const data = await supabase(env, '/rest/v1/products?select=*', { method: 'POST', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify(product) });
           return json(data?.[0], 201);
         }
@@ -234,6 +291,7 @@ export default {
         if (productMatch && request.method === 'PATCH') {
           const input = await request.json();
           const product = validateProduct(input, env);
+          if (!await collectionExists(env, product.category)) throw new Error('Invalid collection: choose an existing collection.');
           const data = await supabase(env, `/rest/v1/products?id=eq.${productMatch[1]}&archived_at=is.null&select=*`, { method: 'PATCH', headers: { 'content-type': 'application/json', prefer: 'return=representation' }, body: JSON.stringify(product) });
           return data?.length ? json(data[0]) : json({ error: 'Product not found' }, 404);
         }

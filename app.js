@@ -1,17 +1,14 @@
-const CATEGORY_IMAGES = {
-  "Men's Unstitched": 'assets/mens-category.png',
-  "Women's Clothing": 'assets/womens-category.png',
-  Shawls: 'assets/shawls-category.png',
-  'Home & Accessories': 'assets/home-category.png'
-};
-const CATEGORIES = Object.keys(CATEGORY_IMAGES);
 const $ = selector => document.querySelector(selector);
 const money = value => `Rs ${Number(value || 0).toLocaleString('en-PK')}`;
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
-const imageFor = product => product.image_url || CATEGORY_IMAGES[product.category] || CATEGORY_IMAGES.Shawls;
+const collectionFor = key => [...adminCollections, ...collections].find(item => item.key === key);
+const collectionName = key => collectionFor(key)?.name || key;
+const imageFor = product => product.image_url || collectionFor(product.category)?.image_url || 'assets/shawls-category.png';
 const galleryFor = product => product.gallery_urls?.length ? product.gallery_urls : (product.image_url ? [product.image_url] : []);
 const priceFor = product => product.sale_price_pkr ?? product.price_pkr;
 let products = [];
+let collections = [];
+let adminCollections = [];
 let adminProducts = [];
 let archivedProducts = [];
 let orders = [];
@@ -89,19 +86,19 @@ async function api(path, options = {}) {
   return data;
 }
 function renderCategories() {
-  const captions = ['A considered classic','Soft details, lovely layers','A little warmth','Thoughtful finishing touches'];
-  $('#categoryGrid').innerHTML = [...CATEGORIES, 'On Sale'].map((name, index) => `
-    <button class="category-card ${name === 'On Sale' ? 'sale-card' : ''}" data-category="${escapeHtml(name)}">
-      ${name === 'On Sale' ? '<span class="sale-art"></span>' : `<img src="${CATEGORY_IMAGES[name]}" alt="" loading="lazy">`}
-      <span class="category-overlay"><strong>${escapeHtml(name === "Men's Unstitched" ? "Men's Clothing" : name)}</strong><small>${name === 'On Sale' ? 'Special finds, special prices' : captions[index]}</small></span>
-    </button>`).join('');
+  $('#categoryGrid').innerHTML = collections.map(item => `
+    <button class="category-card" data-category="${escapeHtml(item.key)}">
+      ${item.image_url ? `<img src="${escapeHtml(item.image_url)}" alt="" loading="lazy">` : '<span class="collection-art"></span>'}
+      <span class="category-overlay"><strong>${escapeHtml(item.name)}</strong><small>${escapeHtml(item.caption || 'Explore the collection')}</small></span>
+    </button>`).join('') + '<button class="category-card sale-card" data-category="On Sale"><span class="sale-art"></span><span class="category-overlay"><strong>On Sale</strong><small>Special finds, special prices</small></span></button>';
+  $('#collectionNav').innerHTML = collections.map(item => `<a href="#shop" data-category-link="${escapeHtml(item.key)}">${escapeHtml(item.name)}</a>`).join('');
 }
 function filteredProducts() {
   const query = $('#searchInput').value.trim().toLowerCase();
   const list = products.filter(product =>
     (!category || (category === 'On Sale' ? product.sale_price_pkr !== null : product.category === category)) &&
     (!brand || brandFor(product) === brand) &&
-    (!query || `${product.name} ${brandFor(product)} ${product.category} ${product.description}`.toLowerCase().includes(query)));
+    (!query || `${product.name} ${brandFor(product)} ${collectionName(product.category)} ${product.description}`.toLowerCase().includes(query)));
   if ($('#sortSelect').value === 'price-low') list.sort((a,b) => priceFor(a) - priceFor(b));
   if ($('#sortSelect').value === 'price-high') list.sort((a,b) => priceFor(b) - priceFor(a));
   if ($('#sortSelect').value === 'featured') list.sort((a,b) =>
@@ -117,7 +114,7 @@ function renderBrandFilters() {
   filters.innerHTML = `<span>Shop by brand</span><button class="${brand ? '' : 'active'}" data-brand="">All</button>${brands.map(name => `<button class="${brand === name ? 'active' : ''}" data-brand="${escapeHtml(name)}">${escapeHtml(name)}</button>`).join('')}`;
 }
 function renderProducts() {
-  $('#collectionTitle').textContent = brand || (category === "Men's Unstitched" ? "Men's Clothing" : category) || 'Shop the collection';
+  $('#collectionTitle').textContent = brand || collectionName(category) || 'Shop the collection';
   renderBrandFilters();
   const list = filteredProducts();
   $('#productGrid').innerHTML = list.map(product => `
@@ -125,7 +122,7 @@ function renderProducts() {
       <div class="product-image"><button type="button" class="product-image-link" data-view="${product.id}" aria-label="View ${escapeHtml(product.name)} details"><img src="${escapeHtml(imageFor(product))}" alt="${escapeHtml(product.name)}" loading="lazy"></button>
       ${product.sale_price_pkr !== null ? '<span class="product-badge">Special price</span>' : ''}
       <button class="quick-add" data-add="${product.id}" ${stockFor(product) < 1 ? 'disabled' : ''}>${stockFor(product) < 1 ? 'Sold out' : variantsFor(product).length ? 'Choose colour +' : 'Add to bag +'}</button></div>
-      <div class="product-details" data-view="${product.id}"><span class="product-category">${escapeHtml(product.category === "Men's Unstitched" ? "Men's Clothing" : product.category)}</span>
+      <div class="product-details" data-view="${product.id}"><span class="product-category">${escapeHtml(collectionName(product.category))}</span>
       <h3 class="product-title"><button type="button" class="product-title-button" data-view="${product.id}">${escapeHtml(product.name)}</button></h3>
       <div class="product-price">${money(priceFor(product))}${product.sale_price_pkr !== null ? `<span class="old-price">${money(product.price_pkr)}</span>` : ''}</div>
       <p class="muted">${stockFor(product) > 0 ? 'Available for delivery' : 'Currently sold out'}</p><button class="product-details-link" data-view="${product.id}">View details</button></div>
@@ -164,7 +161,7 @@ function showProduct(id) {
   $('#detailImage').src = imageFor(product);
   $('#detailImage').alt = product.name;
   renderDetailGallery(product);
-  $('#detailCategory').textContent = product.category === "Men's Unstitched" ? "Men's Clothing" : product.category;
+  $('#detailCategory').textContent = collectionName(product.category);
   $('#detailName').textContent = product.name;
   $('#detailPrice').textContent = product.sale_price_pkr === null
     ? money(product.price_pkr) : `${money(product.sale_price_pkr)}  ·  Was ${money(product.price_pkr)}`;
@@ -291,9 +288,51 @@ async function finishInvitation(event) {
   } catch (error) { form.reset(); notify(error.message); }
 }
 async function loadAdmin() {
-  [adminProducts, archivedProducts, orders, subscribers] = await Promise.all([api('/api/admin/products'), api('/api/admin/archived-products'), api('/api/admin/orders'), api('/api/admin/subscribers')]);
+  [adminProducts, archivedProducts, orders, subscribers, adminCollections] = await Promise.all([api('/api/admin/products'), api('/api/admin/archived-products'), api('/api/admin/orders'), api('/api/admin/subscribers'), api('/api/admin/collections')]);
   showAdminSignedIn(true);
+  renderCollectionControls();
   renderAdmin();
+}
+function renderCollectionControls() {
+  const productSelect = $('#productForm').elements.category;
+  const arrangeSelect = $('#arrangeCollection');
+  const selectedProduct = productSelect.value;
+  const selectedArrange = arrangeSelect.value;
+  productSelect.innerHTML = adminCollections.map(item => `<option value="${escapeHtml(item.key)}">${escapeHtml(item.name)}${item.visible ? '' : ' (hidden)'}</option>`).join('');
+  arrangeSelect.innerHTML = adminCollections.map(item => `<option value="${escapeHtml(item.key)}">${escapeHtml(item.name)}</option>`).join('') + '<option value="On Sale">On Sale</option>';
+  if (adminCollections.some(item => item.key === selectedProduct)) productSelect.value = selectedProduct;
+  if (adminCollections.some(item => item.key === selectedArrange) || selectedArrange === 'On Sale') arrangeSelect.value = selectedArrange;
+  $('#adminCollectionList').innerHTML = adminCollections.map(item => {
+    const count = [...adminProducts, ...archivedProducts].filter(product => product.category === item.key).length;
+    return `<div class="admin-item"><div class="collection-admin-cover">${item.image_url ? `<img src="${escapeHtml(item.image_url)}" alt="">` : ''}</div><div><h4>${escapeHtml(item.name)}</h4><p>${escapeHtml(item.caption || 'No caption')} · ${count} product${count === 1 ? '' : 's'} · ${item.visible ? 'Visible' : 'Hidden'} · Position ${item.sort_order}</p></div><div class="admin-item-actions"><button type="button" data-edit-collection="${escapeHtml(item.key)}">Edit</button><button type="button" class="delete-button" data-delete-collection="${escapeHtml(item.key)}">Delete</button></div></div>`;
+  }).join('') || '<p class="muted">No collections yet. Add one below.</p>';
+}
+function resetCollectionForm() {
+  const form = $('#collectionForm');
+  form.reset(); form.elements.key.value = ''; form.elements.imageUrl.value = '';
+  form.elements.sortOrder.value = adminCollections.length;
+  form.elements.visible.checked = true;
+  $('#collectionFormTitle').textContent = 'Add a collection';
+  $('#cancelCollectionEdit').hidden = true;
+}
+async function saveCollection(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector('[type="submit"]');
+  button.disabled = true;
+  try {
+    let image_url = form.elements.imageUrl.value || null;
+    const file = form.elements.image.files[0];
+    if (file) { const body = new FormData(); body.append('image', file); image_url = (await api('/api/admin/images', {method:'POST', body})).image_url; }
+    const key = form.elements.key.value;
+    await api(key ? `/api/admin/collections/${encodeURIComponent(key)}` : '/api/admin/collections', {method:key ? 'PATCH' : 'POST', body:JSON.stringify({
+      name:form.elements.name.value, caption:form.elements.caption.value, image_url,
+      sort_order:Number(form.elements.sortOrder.value), visible:form.elements.visible.checked
+    })});
+    await loadAdmin(); await loadProducts();
+    resetCollectionForm();
+    notify('Collection saved.');
+  } catch (error) { notify(error.message); } finally { button.disabled = false; }
 }
 function renderAdmin() {
   $('#adminProductCount').textContent = adminProducts.length;
@@ -303,10 +342,10 @@ function renderAdmin() {
   $('#adminSubscriberList').innerHTML = subscribers.length ? subscribers.map(person => `<div class="admin-item"><div><h4>${escapeHtml(person.email)}</h4><p>Joined ${new Date(person.consented_at).toLocaleDateString('en-PK')}</p></div></div>`).join('') : '<p class="muted">No one has joined the news list yet.</p>';
   $('#adminProductList').innerHTML = adminProducts.map(product => `
     <div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt="">
-    <div class="admin-product-info"><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Cost: ${product.cost_pkr == null ? 'Add cost' : money(product.cost_pkr)} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}${product.sale_price_pkr != null ? ' · On Sale' : ''}</p>
+    <div class="admin-product-info"><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(collectionName(product.category))}${product.brand ? ` · ${escapeHtml(product.brand)}` : ''} · ${money(priceFor(product))} · Cost: ${product.cost_pkr == null ? 'Add cost' : money(product.cost_pkr)} · Stock: ${stockFor(product)} · ${product.published ? 'Visible' : 'Hidden'}${product.sale_price_pkr != null ? ' · On Sale' : ''}</p>
     <div class="inventory-controls">${(product.product_variants || []).length ? product.product_variants.map(variant => `<div class="inventory-row"><label>${escapeHtml(variant.color_name)} stock<input type="number" min="0" step="1" value="${variant.stock}" data-inventory-stock></label><button type="button" data-save-variant-stock="${variant.id}">Save stock</button></div>`).join('') : `<div class="inventory-row"><label>Stock on hand<input type="number" min="0" step="1" value="${product.stock}" data-inventory-stock></label><button type="button" data-save-product-stock="${product.id}">Save stock</button></div>`}</div></div>
     <div class="admin-item-actions"><button data-edit="${product.id}">Edit</button><button data-manage-colors="${product.id}">Colours</button><button data-archive-product="${product.id}">Remove</button><button class="delete-button" data-delete-product="${product.id}">Delete permanently</button></div></div>`).join('') || '<p class="muted">No products yet.</p>';
-  $('#adminArchivedList').innerHTML = archivedProducts.map(product => `<div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt=""><div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(product.category)} · Hidden from shoppers</p></div><div class="admin-item-actions"><button type="button" data-restore-product="${product.id}">Restore</button><button type="button" class="delete-button" data-delete-product="${product.id}">Delete permanently</button></div></div>`).join('') || '<p class="muted">No removed products.</p>';
+  $('#adminArchivedList').innerHTML = archivedProducts.map(product => `<div class="admin-item"><img src="${escapeHtml(imageFor(product))}" alt=""><div><h4>${escapeHtml(product.name)}</h4><p>${escapeHtml(collectionName(product.category))} · Hidden from shoppers</p></div><div class="admin-item-actions"><button type="button" data-restore-product="${product.id}">Restore</button><button type="button" class="delete-button" data-delete-product="${product.id}">Delete permanently</button></div></div>`).join('') || '<p class="muted">No removed products.</p>';
   renderArrange();
   $('#adminOrderList').innerHTML = orders.length ? orders.map(order => `
     <div class="order-card" data-order-card="${order.id}"><h4>${orderNumber(order.order_number)} · ${escapeHtml(order.customer_name)} · ${money(order.total_pkr)}</h4>
@@ -491,7 +530,9 @@ async function saveVariant(event) {
   } catch (error) { notify(error.message); } finally { button.disabled = false; }
 }
 async function loadProducts() {
-  products = await api('/api/products');
+  [collections, products] = await Promise.all([api('/api/collections'), api('/api/products')]);
+  if (category && category !== 'On Sale' && !collections.some(item => item.key === category)) category = '';
+  renderCategories();
   cart = cart.filter(item => products.some(product => product.id === item.id && (!item.variant_id || variantsFor(product).some(v => v.id === item.variant_id))));
   for (const item of cart) {
     const product = products.find(p => p.id === item.id);
@@ -509,6 +550,28 @@ document.addEventListener('click', async event => {
     return;
   }
   if (target.dataset.category) setCategory(target.dataset.category);
+  if (target.dataset.categoryLink !== undefined) setCategory(target.dataset.categoryLink);
+  if (target.dataset.editCollection) {
+    const item = adminCollections.find(row => row.key === target.dataset.editCollection);
+    if (item) {
+      const form = $('#collectionForm');
+      form.elements.key.value = item.key; form.elements.name.value = item.name;
+      form.elements.caption.value = item.caption; form.elements.imageUrl.value = item.image_url || '';
+      form.elements.sortOrder.value = item.sort_order; form.elements.visible.checked = item.visible;
+      form.elements.image.value = '';
+      $('#collectionFormTitle').textContent = `Edit ${item.name}`;
+      $('#cancelCollectionEdit').hidden = false;
+      form.scrollIntoView({behavior:'smooth'});
+    }
+  }
+  if (target.dataset.deleteCollection) {
+    const item = adminCollections.find(row => row.key === target.dataset.deleteCollection);
+    if (item && confirm(`Delete “${item.name}” collection? Move its products to another collection first. This cannot be undone.`)) {
+      target.disabled = true;
+      try { await api(`/api/admin/collections/${encodeURIComponent(item.key)}`, {method:'DELETE'}); await loadAdmin(); await loadProducts(); notify('Collection deleted.'); }
+      catch (error) { target.disabled = false; notify(error.message); }
+    }
+  }
   if (target.dataset.view) showProduct(target.dataset.view);
   if (target.dataset.add) addToCart(target.dataset.add, target.dataset.variant || null);
   if (target.dataset.buy && addToCart(target.dataset.buy, target.dataset.variant || null)) { closeOverlay('productOverlay'); startCheckout(); }
@@ -804,6 +867,8 @@ $('#generateInsights').addEventListener('click', async event => {
   } catch (error) { output.textContent = error.message; } finally { button.disabled = false; }
 });
 $('#productForm').addEventListener('submit', saveProduct);
+$('#collectionForm').addEventListener('submit', saveCollection);
+$('#cancelCollectionEdit').addEventListener('click', resetCollectionForm);
 function syncSaleInput() {
   const form = $('#productForm');
   const enabled = form.elements.onSale.checked;
@@ -820,8 +885,6 @@ document.querySelectorAll('.tab').forEach(button => button.addEventListener('cli
   $('#adminSubscribers').hidden = button.dataset.tab !== 'subscribers';
   $('#adminAnalytics').hidden = button.dataset.tab !== 'analytics';
 }));
-document.querySelectorAll('[data-category-link]').forEach(link =>
-  link.addEventListener('click', () => setCategory(link.dataset.categoryLink)));
 $('#searchInput').addEventListener('input',renderProducts);
 $('#sortSelect').addEventListener('change',renderProducts);
 $('#searchButton').addEventListener('click', () => { $('#shop').scrollIntoView({behavior:'smooth'}); $('#searchInput').focus({preventScroll:true}); });
