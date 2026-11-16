@@ -959,3 +959,47 @@ addStoreBackButton($('#shop'), 'Back to home', returnToStoreHome);
     }
   });
 });
+
+// Floating announcements and the shopping bag share the store's green and gold palette.
+const announcement = $('.announcement');
+const announcementMessage = 'Welcome to Zarin Cloths • Buy one extra item and save 80% on delivery for that additional item — just Rs 50 instead of Rs 250 • First-item delivery Rs 250 •';
+announcement.innerHTML = `<div class="announcement-window"><div class="announcement-track"><span>${announcementMessage}</span><span aria-hidden="true">${announcementMessage}</span></div></div><button type="button" class="announcement-pause" aria-label="Pause announcement" aria-pressed="false">Ⅱ</button>`;
+announcement.setAttribute('aria-label', 'Store welcome and delivery offer');
+$('.announcement-pause').addEventListener('click', event => {
+  const paused = announcement.classList.toggle('announcement-paused');
+  event.currentTarget.setAttribute('aria-pressed', String(paused));
+  event.currentTarget.setAttribute('aria-label', paused ? 'Play announcement' : 'Pause announcement');
+  event.currentTarget.textContent = paused ? '▶' : 'Ⅱ';
+});
+$('#cartButton').innerHTML = '<svg width="23" height="25" viewBox="0 0 24 26" fill="none" aria-hidden="true"><path d="M4 8h16l1 16H3L4 8Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 10V6a4 4 0 0 1 8 0v4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><b class="bag-label">My bag</b><span id="cartCount">0</span>';
+renderCart();
+const shoppingStyle = document.createElement('style');
+shoppingStyle.textContent = `
+.announcement{position:sticky;top:8px;z-index:25;margin:8px 12px;height:44px;border:1px solid #c6a76d66;border-radius:24px;box-shadow:0 5px 18px #18352a22;justify-content:initial;gap:0;letter-spacing:.03em;text-transform:none;font-size:12px}
+.announcement-window{flex:1;min-width:0;overflow:hidden;border-radius:24px}
+.announcement-track{display:flex;width:max-content;animation:zarin-announcement 38s linear infinite}
+.announcement-track>span{display:block;flex-shrink:0;white-space:nowrap;padding-right:36px;color:#fff7e7}
+.announcement-pause{flex-shrink:0;width:44px;height:42px;border:0;border-left:1px solid #ffffff30;border-radius:0 24px 24px 0;background:transparent;color:white;font-size:15px}
+.announcement:hover .announcement-track,.announcement:focus-within .announcement-track,.announcement-paused .announcement-track{animation-play-state:paused}
+@keyframes zarin-announcement{to{transform:translateX(-50%)}}
+.site-header{top:60px}
+.bag-button{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:28px;padding:9px 12px;min-height:44px;color:var(--green);background:var(--paper)}
+.bag-button .bag-label{font-size:10px;font-weight:600;letter-spacing:.07em}.bag-button span{margin:0;background:var(--green);color:white;border:0;min-width:22px;width:auto;padding:0 5px;height:22px}
+#cartOverlay .drawer{width:min(100%,480px);background:#f7f4ee;box-shadow:-18px 0 60px #18352a22;padding:24px;display:flex;flex-direction:column;overflow-y:auto}
+#cartOverlay .drawer-head{padding:6px 0 20px;border-bottom:1px solid var(--line)}
+#cartOverlay .drawer-head h2{font-family:var(--serif);font-size:32px;color:var(--green);margin:0}
+#cartOverlay .drawer-head .eyebrow{margin-bottom:8px}
+#cartOverlay .cart-items{flex:1;padding:18px 0;overflow:visible}
+#cartOverlay .cart-row{background:var(--white);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;gap:14px}
+#cartOverlay .cart-row img{border-radius:9px;object-fit:cover}
+#cartOverlay .quantity-control{border-radius:20px;overflow:hidden;background:var(--paper)}
+#cartOverlay .quantity-control button{min-width:36px;min-height:36px}
+#cartOverlay .remove-link{color:var(--rose);min-height:36px}
+#cartOverlay .cart-bottom{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:20px;flex-shrink:0}
+#cartOverlay .shipping-note{background:#eaf0e9;color:var(--green);border-radius:10px;padding:12px;font-size:12px;line-height:1.6;margin-bottom:16px}
+#cartOverlay .checkout-button{border-radius:10px;min-height:50px;width:100%;margin-top:14px}
+#cartOverlay .empty-state{padding:45px 20px;font-family:var(--serif);font-size:23px;color:var(--green);line-height:1.5}
+@media(max-width:680px){.announcement{margin:6px 8px;top:6px;font-size:11px}.site-header{top:56px}.bag-button{padding:8px;gap:6px}.bag-label{display:none}#cartOverlay .drawer{padding:18px}#cartOverlay .cart-bottom{padding:16px}}
+@media(prefers-reduced-motion:reduce){.announcement-track{animation:none;width:auto}.announcement-track>span{white-space:normal;padding:8px 12px;line-height:1.5}.announcement-track>span[aria-hidden]{display:none}.announcement{height:auto;position:relative;top:0}.announcement-pause{display:none}.site-header{top:0}}
+`;
+document.head.append(shoppingStyle);
