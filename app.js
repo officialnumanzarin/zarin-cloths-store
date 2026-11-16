@@ -912,3 +912,50 @@ if (orderToken && /^[0-9a-f-]{36}$/i.test(orderToken)) {
     openOverlay('orderStatusOverlay');
   }).catch(() => notify('This order link is not available.'));
 }
+
+// Keep return navigation inside the store, even for visitors arriving from another website.
+function returnToStoreHome() {
+  document.querySelectorAll('.overlay:not([hidden])').forEach(overlay => closeOverlay(overlay.id));
+  category = '';
+  brand = '';
+  $('#searchInput').value = '';
+  $('#mainNav').classList.remove('open');
+  renderProducts();
+  const homeUrl = new URL(location.href);
+  homeUrl.searchParams.delete('order');
+  homeUrl.hash = 'top';
+  history.replaceState(null, '', homeUrl);
+  $('#top').scrollIntoView({behavior: 'smooth'});
+  const homeLink = document.querySelector('a[aria-label="Zarin Cloths home"]');
+  homeLink?.focus({preventScroll: true});
+}
+function addStoreBackButton(container, label, onClick) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'store-back-button';
+  button.textContent = '\u2190 ' + label;
+  button.addEventListener('click', onClick);
+  container.prepend(button);
+}
+const backButtonStyle = document.createElement('style');
+backButtonStyle.textContent = '.store-back-button{display:block;width:fit-content;min-height:44px;padding:10px 14px;margin:0 48px 18px 0;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer;text-align:left;grid-column:1/-1}.store-back-button:hover{background:#f1e9df}.store-back-button:focus-visible{outline:3px solid #956b43;outline-offset:3px}';
+document.head.append(backButtonStyle);
+addStoreBackButton($('#shop'), 'Back to home', returnToStoreHome);
+[
+  ['productOverlay', 'Back to collection'],
+  ['cartOverlay', 'Continue shopping'],
+  ['checkoutOverlay', 'Back to bag'],
+  ['confirmationOverlay', 'Back to home'],
+  ['orderStatusOverlay', 'Back to home'],
+  ['adminOverlay', 'Back to store']
+].forEach(([id, label]) => {
+  const overlay = $('#' + id);
+  addStoreBackButton(overlay.firstElementChild, label, () => {
+    if (['confirmationOverlay', 'orderStatusOverlay', 'adminOverlay'].includes(id)) {
+      returnToStoreHome();
+    } else {
+      closeOverlay(id);
+      if (id === 'checkoutOverlay') { renderCart(); openOverlay('cartOverlay'); }
+    }
+  });
+});
