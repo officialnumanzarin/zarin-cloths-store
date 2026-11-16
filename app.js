@@ -1003,3 +1003,13 @@ shoppingStyle.textContent = `
 @media(prefers-reduced-motion:reduce){.announcement-track{animation:none;width:auto}.announcement-track>span{white-space:normal;padding:8px 12px;line-height:1.5}.announcement-track>span[aria-hidden]{display:none}.announcement{height:auto;position:relative;top:0}.announcement-pause{display:none}.site-header{top:0}}
 `;
 document.head.append(shoppingStyle);
+
+// Hide the welcome strip after leaving the top of the page.
+function updateAnnouncementVisibility() {
+  document.body.classList.toggle('announcement-scrolled', window.scrollY > 60);
+}
+const announcementScrollStyle = document.createElement('style');
+announcementScrollStyle.textContent = '.announcement{transition:transform .2s ease,opacity .2s ease}.announcement-scrolled .announcement{transform:translateY(-130%);opacity:0;pointer-events:none;visibility:hidden}.announcement-scrolled .site-header{top:0}';
+document.head.append(announcementScrollStyle);
+window.addEventListener('scroll', updateAnnouncementVisibility, {passive:true});
+updateAnnouncementVisibility();
